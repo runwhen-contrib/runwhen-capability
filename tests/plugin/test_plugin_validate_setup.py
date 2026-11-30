@@ -283,3 +283,57 @@ def test_template_answers_may_name_a_step_id_that_starts_with_a_digit():
 def test_an_empty_template_is_refused():
     d = only(setup_of([action(instructions="{{}}")]), "E_SETUP_TEMPLATE")
     assert "{{}}" in d.message
+
+
+def choose(id="c", **over) -> dict:
+    opts = [{"value": "a", "title": "A"}, {"value": "b", "title": "B"}]
+    return {"id": id, "type": "choose", "title": "T", "options": opts, **over}
+
+
+def test_template_answers_name_only_an_earlier_choose_step():
+    d = only(setup_of([secret("s"), action(instructions="{{ answers.s }}")]), "E_SETUP_TEMPLATE")
+    assert "choose step" in d.message and "secret.ref" in d.message
+    d = only(setup_of([action("x"), action(instructions="{{ answers.x }}")]), "E_SETUP_TEMPLATE")
+    assert "answers.x" in d.message
+    assert errors(setup_of([choose(), action(instructions="{{ answers.c }}")])) == []
+
+
+def test_only_spaces_pad_a_template_variable():
+    for text in ("{{\tconnection.name}}", "{{\n connection.name }}", "{{ connection.name\n}}"):
+        d = only(setup_of([action(instructions=text)]), "E_SETUP_TEMPLATE")
+        assert "only spaces" in d.message
+    assert errors(setup_of([action(instructions="{{   connection.name }}")])) == []
+
+
+def test_triple_open_braces_are_refused():
+    d = only(setup_of([action(instructions="{{{connection.name}}}")]), "E_SETUP_TEMPLATE")
+    assert d.path == "/authMethods/m/setup/steps/0/instructions"
+    assert "{{{" in d.message
+
+
+def test_when_values_are_options_of_a_fixed_list_choose_step():
+    d = only(setup_of([choose(), action(when={"step": "c", "equals": "z"})]), "E_SETUP_STEP")
+    assert d.path == "/authMethods/m/setup/steps/1/when/equals"
+    assert "'z'" in d.message
+    d = only(setup_of([choose(), action(when={"step": "c", "in": ["a", "z"]})]), "E_SETUP_STEP")
+    assert d.path == "/authMethods/m/setup/steps/1/when/in/1"
+    assert errors(setup_of([choose(), action(when={"step": "c", "in": ["a", "b"]})])) == []
+
+
+def test_when_on_an_options_from_choose_step_is_not_checked():
+    dynamic = {"id": "c", "type": "choose", "title": "T", "optionsFrom": "runner.credentials"}
+    assert errors(setup_of([dynamic, action(when={"step": "c", "equals": "anything"})])) == []
+
+
+def test_a_webhook_block_needs_a_webhook_delivery():
+    t = trigger(deliveries=["schedule"], schedule="2m", poll=POLL_TASK)
+    d = only(with_triggers({"t": t}), "E_TRIGGER")
+    assert d.path == "/triggers/t/webhook"
+    assert "deliveries" in d.message
+
+
+def test_a_generated_secret_takes_no_event_edge_secret_step():
+    t = trigger(setup={"steps": [secret("s1", store="event-edge")]})
+    d = only(with_triggers({"t": t}), "E_TRIGGER")
+    assert d.path == "/triggers/t/webhook/secret"
+    assert "generated" in d.message
