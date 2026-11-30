@@ -1,0 +1,3 @@
+# expect: /triggers/t/setup/steps/0/type 'verify' is not one of
+platform: linear
+triggers: { t: { title: T, deliveries: [schedule], schedule: 2m, poll: a/b, setup: { steps: [{ id: v, type: verify }] } } }

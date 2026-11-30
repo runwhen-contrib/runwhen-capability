@@ -1,0 +1,3 @@
+# expect: /authMethods/api-key/setup/steps/0 False schema does not allow ['x']
+platform: linear
+authMethods: { api-key: { produces: linear/api-key, accepts: [vault], native: passthrough, setup: { steps: [{ id: a, type: verify, inputs: [x] }] } } }

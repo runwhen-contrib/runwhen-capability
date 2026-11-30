@@ -1,0 +1,3 @@
+# expect: /triggers/issue.changed/webhook/scheme False schema does not allow 'hex'
+platform: linear
+triggers: { issue.changed: { title: T, deliveries: [webhook], webhook: { secret: generated, scheme: { type: bearer, encoding: hex } } } }

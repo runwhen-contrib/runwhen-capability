@@ -1,0 +1,32 @@
+# source: synthetic (DESIGN setup-wizard §2.7); the Kubernetes gke method with a conditional external action
+platform: kubernetes
+title: Kubernetes
+credentialTypes:
+  kubernetes/kubeconfig:
+    materialize: { file: { env: KUBECONFIG, mode: "0600" } }
+authMethods:
+  gke:
+    title: GKE
+    produces: kubernetes/kubeconfig
+    accepts: [gcp-sa-key, cloud-identity]
+    script: auth/gke.py
+    inputs:
+      project: { type: string, required: true }
+      location: { type: string, required: true }
+      cluster: { type: string, required: true }
+    setup:
+      steps:
+        - { id: cluster, type: input, inputs: [project, location, cluster] }
+        - { id: key, type: secret, content: gcp-sa-key }
+        - id: grant
+          type: external-action
+          when: { step: key, equals: cloud-identity }
+          title: Let the runner's Google identity read the cluster
+          actor: GCP project admin
+          instructions: The runner reports the Google identity `{{runner.cloudIdentity.principal}}`. Grant it read access to `{{inputs.cluster}}`.
+          commands:
+            - title: Grant Kubernetes Engine Viewer
+              template: gcloud projects add-iam-policy-binding {{inputs.project}} --member=serviceAccount:{{runner.cloudIdentity.principal}} --role=roles/container.viewer
+          confirm: I ran the command
+        - { id: check, type: verify }
+entryPoints: {}

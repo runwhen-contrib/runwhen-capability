@@ -1,0 +1,3 @@
+# expect: /triggers/issue.changed/webhook/scheme 'signatureHeader' is a required property
+platform: linear
+triggers: { issue.changed: { title: T, deliveries: [webhook], webhook: { secret: generated, scheme: { type: hmac-sha256 } } } }

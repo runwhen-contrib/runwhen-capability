@@ -5,6 +5,17 @@ with the wheel and sdist attached to the GitHub Release.
 
 ## Unreleased
 
+## 0.7.0 (2026-11-30)
+
+Connection setup steps and trigger declarations as plugin data (setup-wizard INTERFACE 1.1-1.4; D67, D138).
+
+### Added
+
+- **`authMethods.<m>.setup.steps`** (`integration.schema.json`): 1 to 20 ordered steps of type `choose`, `input`, `secret`, `external-action` or `verify`, each with an optional `when` on an earlier `choose` or `secret` step. Optional, so a method without it is unchanged.
+- **`triggers`** (new optional top-level key of the integration): event types with `deliveries` (`webhook`, `schedule`), `schedule`, `poll` / `refetch` task references, a `webhook` block (`secret`, `scheme`, `eventIdHeader`, `eventTypeHeader`, `recordRef`) and their own `setup.steps` (`external-action`, and `secret` with `store: event-edge`). `compiled-plugin` carries both keys through its reference to the integration schema.
+- **`rwtask validate` rules** the schema cannot express (`plugin/validate.py`): `E_SETUP_STEP` (unique ids, `when`, one `verify`, `input` names, `store: event-edge` only under triggers), `E_SETUP_TEMPLATE` (`{{ path }}` limited to the fixed variable set), `E_TRIGGER_TASK_UNKNOWN` (`poll` / `refetch`), `E_TRIGGER` (schedule of at least 60s with a poll task, webhook block, one event-edge secret step for `secret: provided`, `timestampField` xor `timestampHeader`).
+- Examples `synthetic-linear-setup`, `synthetic-gke-setup` and twelve `invalid/setup-*`, `invalid/trigger-*` fixtures; the generated pydantic models are regenerated.
+
 ## 0.6.0 (2026-11-26)
 
 Parallel task runs in one executor pod, and a compiler that leaves the runtime to the platform.

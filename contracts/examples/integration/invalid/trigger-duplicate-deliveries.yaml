@@ -1,0 +1,3 @@
+# expect: /triggers/t/deliveries has non-unique elements
+platform: linear
+triggers: { t: { title: T, deliveries: [webhook, webhook] } }
