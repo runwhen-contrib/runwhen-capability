@@ -1,0 +1,4 @@
+# expect: "" is not valid under any of the given schemas
+connection: pagerduty-prod
+delivery: webhook
+subject: { type: alert }

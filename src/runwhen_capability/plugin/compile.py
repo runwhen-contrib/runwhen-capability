@@ -31,7 +31,7 @@ from collections.abc import Iterable, Mapping
 from typing import TYPE_CHECKING, Any
 
 from .. import __version__
-from ..contracts import TreeEntry, check, permission_hash, schema, task_hash
+from ..contracts import TreeEntry, check, load_yaml, permission_hash, schema, task_hash
 from ..custom.diagnostics import Diagnostic
 from ..custom.schema_notation import compile_schema_notation
 from . import PluginInvalid
@@ -120,6 +120,8 @@ def compile_tree(
         "rules": [_compile_rule(tree, stem) for stem in sorted(tree.rules)],
         "knowledge": [_compile_knowledge(tree, stem) for stem in sorted(tree.knowledge)],
     }
+    if tree.agents:
+        doc["agents"] = {name: _compile_agent(tree, name) for name in sorted(tree.agents)}
     check("compiled-plugin", doc)
     return doc
 
@@ -210,6 +212,9 @@ def _compile_tasks(tree: PluginTree, plugin_name: str, skill_name: str) -> list[
                 out[key] = copy.deepcopy(runwhen[key])
         out["readOnly"] = task["readOnly"]
         for key in ("effects", "destructive"):
+            if key in task:
+                out[key] = copy.deepcopy(task[key])
+        for key in ("creates", "actsOn"):
             if key in task:
                 out[key] = copy.deepcopy(task[key])
         out["idempotent"] = task.get("idempotent", False)
@@ -322,6 +327,13 @@ def _compile_outputs(tree: PluginTree, base: str, outputs: dict) -> tuple[dict, 
 
 
 # -- rules and knowledge -------------------------------------------------------------
+
+
+def _compile_agent(tree: PluginTree, name: str) -> dict:
+    """An agent template (D149): its three files as authored, and params.yaml parsed.
+    Substitution happens on the platform, when a user fills the params in."""
+    files = {fname: data.decode("utf-8") for fname, data in tree.agents[name].files.items()}
+    return {"files": files, "params": load_yaml(files["params.yaml"])}
 
 
 def _compile_rule(tree: PluginTree, stem: str) -> dict:

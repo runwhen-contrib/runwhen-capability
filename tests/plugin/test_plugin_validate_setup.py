@@ -4,13 +4,13 @@
 from __future__ import annotations
 
 import yaml
-from _plugin_fixtures import EXAMPLES, edit, kube_entries, put
+from _plugin_fixtures import EXAMPLES, edit, kube_entries, put, with_event_tasks
 
 from runwhen_capability.contracts import load_yaml
 from runwhen_capability.plugin import validate_entries
 
 INTEGRATION = "integration/integration.yaml"
-POLL_TASK, REFETCH_TASK = "k8s-base/discover", "k8s-base/kubectl"
+POLL_TASK, REFETCH_TASK = "k8s-base/poll", "k8s-base/refetch"
 
 
 def errors(entries):
@@ -43,7 +43,7 @@ def with_method(name: str, method: dict):
 
 def with_triggers(triggers: dict, entries=None):
     return edit(
-        entries or kube_entries(),
+        with_event_tasks(entries or kube_entries()),
         INTEGRATION,
         "permissions:",
         dump({"triggers": triggers}) + "permissions:",
@@ -66,6 +66,7 @@ def trigger(**over) -> dict:
     t = {
         "title": "T",
         "deliveries": ["webhook"],
+        "refetch": REFETCH_TASK,  # a webhook delivery needs refetch, parse or fieldPaths
         "webhook": {
             "secret": "generated",
             "scheme": {"type": "hmac-sha256", "signatureHeader": "X-Sig"},

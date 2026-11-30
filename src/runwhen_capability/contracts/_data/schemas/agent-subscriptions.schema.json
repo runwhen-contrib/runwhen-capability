@@ -1,0 +1,145 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.runwhen.com/agent-subscriptions/v1.json",
+  "title": "AgentSubscriptions",
+  "description": ".runwhen/agents/<name>/subscriptions.yaml (agent-package INTERFACE 1.2): each item is exactly one of chat, trigger or schedule.",
+  "type": "array",
+  "maxItems": 50,
+  "items": {
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "chat": {
+            "type": "object",
+            "properties": {
+              "users": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 320,
+                  "pattern": "^[^@\\s]+@[^@\\s]+$"
+                },
+                "uniqueItems": true
+              },
+              "groups": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                },
+                "uniqueItems": true
+              }
+            },
+            "additionalProperties": false
+          },
+          "mode": {
+            "const": "workspace.chat"
+          },
+          "enabled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "chat"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "trigger": {
+            "type": "string",
+            "pattern": "^[a-z0-9]+(-[a-z0-9]+)*/[a-z0-9]+([._-][a-z0-9]+)*$",
+            "maxLength": 160,
+            "description": "<connection>/<trigger type> or <connection>/<custom trigger name>"
+          },
+          "match": {
+            "type": "object",
+            "maxProperties": 50,
+            "additionalProperties": {
+              "oneOf": [
+                {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": [
+                      "string",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "minItems": 1
+                }
+              ]
+            }
+          },
+          "filter": {
+            "$ref": "https://schemas.runwhen.com/common/v1.json#/$defs/agentTaskRef",
+            "description": "a task whose output has kind rw.filter.v1"
+          },
+          "mode": {
+            "enum": [
+              "workspace.unattended",
+              "workspace.pr_review"
+            ],
+            "default": "workspace.unattended"
+          },
+          "session": {
+            "enum": [
+              "continuous",
+              "fresh"
+            ],
+            "default": "continuous"
+          },
+          "prompt": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8192,
+            "description": "a template: {{subject.*}}, {{fields.*}}"
+          },
+          "enabled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "trigger"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "schedule": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "description": "a cron expression or a duration"
+          },
+          "prompt": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8192
+          },
+          "mode": {
+            "const": "workspace.unattended"
+          },
+          "enabled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "schedule"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}

@@ -1,0 +1,4 @@
+# expect: /0/subject/key '' should be non-empty
+- subject: { type: incident, key: "" }
+  kind: created
+  version: "1"

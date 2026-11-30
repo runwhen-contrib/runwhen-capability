@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.runwhen.com/rw.objects.v1/v1.json",
+  "title": "Objects",
+  "description": "Output kind of a write task's `objects` output (D147): the objects it created, changed or closed, for the object ledger.",
+  "type": "array",
+  "maxItems": 100,
+  "items": {
+    "type": "object",
+    "properties": {
+      "kind": {
+        "$ref": "https://schemas.runwhen.com/common/v1.json#/$defs/objectKind"
+      },
+      "id": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 255
+      },
+      "url": {
+        "type": "string",
+        "format": "uri"
+      },
+      "title": {
+        "type": "string",
+        "maxLength": 512
+      },
+      "action": {
+        "enum": [
+          "created",
+          "updated",
+          "closed"
+        ]
+      },
+      "state": {
+        "type": "string",
+        "maxLength": 128
+      }
+    },
+    "required": [
+      "kind",
+      "id",
+      "action"
+    ],
+    "additionalProperties": false
+  }
+}

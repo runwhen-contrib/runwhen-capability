@@ -1,0 +1,3 @@
+# source: synthetic (agent-package INTERFACE 1.2); a filter task skipping an event, with the reason it gives
+decision: skip
+reason: The change was made by the platform's own service account

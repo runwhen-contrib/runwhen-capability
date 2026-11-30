@@ -1,0 +1,92 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.runwhen.com/agent-frontmatter/v1.json",
+  "title": "AgentFrontmatter",
+  "description": ".runwhen/agents/<name>/agent.md frontmatter (agent-package INTERFACE 1.1). The body holds the instructions.",
+  "type": "object",
+  "properties": {
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "description": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1024
+    },
+    "prompt": {
+      "enum": [
+        "append",
+        "replace"
+      ],
+      "default": "append"
+    },
+    "models": {
+      "type": "object",
+      "properties": {
+        "primary": {
+          "$ref": "https://schemas.runwhen.com/common/v1.json#/$defs/modelChoice"
+        },
+        "helpers": {
+          "type": "array",
+          "items": {
+            "$ref": "https://schemas.runwhen.com/common/v1.json#/$defs/modelChoice"
+          },
+          "maxItems": 10
+        }
+      },
+      "additionalProperties": false
+    },
+    "connections": {
+      "type": "array",
+      "items": {
+        "$ref": "https://schemas.runwhen.com/common/v1.json#/$defs/slug"
+      },
+      "uniqueItems": true,
+      "maxItems": 50
+    },
+    "skills": {
+      "type": "object",
+      "properties": {
+        "exclude": {
+          "type": "array",
+          "items": {
+            "$ref": "https://schemas.runwhen.com/common/v1.json#/$defs/slug"
+          },
+          "uniqueItems": true
+        }
+      },
+      "additionalProperties": false
+    },
+    "writes": {
+      "type": "array",
+      "items": {
+        "$ref": "https://schemas.runwhen.com/common/v1.json#/$defs/agentTaskRef"
+      },
+      "uniqueItems": true
+    },
+    "writes_require_approval": {
+      "type": "array",
+      "items": {
+        "$ref": "https://schemas.runwhen.com/common/v1.json#/$defs/agentTaskRef"
+      },
+      "uniqueItems": true
+    },
+    "settings": {
+      "type": "object",
+      "propertyNames": {
+        "$ref": "https://schemas.runwhen.com/common/v1.json#/$defs/slug"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "propertyNames": {
+          "minLength": 1,
+          "maxLength": 64
+        }
+      },
+      "description": "<connection>: {<setting>: <value>}, the agent's own workspace connections only"
+    }
+  },
+  "additionalProperties": false
+}

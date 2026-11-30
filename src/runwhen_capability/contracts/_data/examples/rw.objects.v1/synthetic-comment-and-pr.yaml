@@ -1,0 +1,10 @@
+# source: synthetic (agent-package INTERFACE 5, D147); a write task reporting the objects it created and closed
+- kind: servicenow/comment
+  id: 6f2a91c0
+  url: https://example.service-now.com/incident.do?sys_id=9d385017c611228701d22104cc95c371
+  title: Work note added
+  action: created
+- kind: github/pull_request
+  id: acme/api#412
+  action: closed
+  state: merged

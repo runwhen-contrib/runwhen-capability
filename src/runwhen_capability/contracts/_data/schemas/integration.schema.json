@@ -922,6 +922,72 @@
             "steps"
           ],
           "additionalProperties": false
+        },
+        "subject": {
+          "type": "object",
+          "properties": {
+            "type": {
+              "$ref": "https://schemas.runwhen.com/common/v1.json#/$defs/slug"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "additionalProperties": false,
+          "description": "the subject type this trigger's events carry (e.g. incident)"
+        },
+        "updates": {
+          "type": "string",
+          "pattern": "^[a-z0-9]+([._-][a-z0-9]+)*$",
+          "maxLength": 64,
+          "description": "another trigger of this integration whose events are later updates for the same subjects"
+        },
+        "parse": {
+          "$ref": "https://schemas.runwhen.com/common/v1.json#/$defs/taskRef",
+          "description": "webhook parse task: input `body` (object) and `headers` (object), output kind rw.events.v1; needs `webhook` in deliveries"
+        },
+        "fieldPaths": {
+          "type": "object",
+          "properties": {
+            "subjectKey": {
+              "$ref": "#/$defs/fieldPath"
+            },
+            "externalId": {
+              "$ref": "#/$defs/fieldPath"
+            },
+            "title": {
+              "$ref": "#/$defs/fieldPath"
+            },
+            "state": {
+              "$ref": "#/$defs/fieldPath"
+            },
+            "kind": {
+              "$ref": "#/$defs/fieldPath"
+            },
+            "version": {
+              "$ref": "#/$defs/fieldPath"
+            },
+            "match": {
+              "type": "object",
+              "maxProperties": 50,
+              "propertyNames": {
+                "pattern": "^[A-Za-z][A-Za-z0-9_]*$",
+                "maxLength": 64
+              },
+              "additionalProperties": {
+                "$ref": "#/$defs/fieldPath"
+              }
+            }
+          },
+          "required": [
+            "subjectKey"
+          ],
+          "additionalProperties": false,
+          "description": "webhook bodies with no parse task: where the envelope fields are; needs `webhook` in deliveries"
+        },
+        "payloadSchema": {
+          "$ref": "https://schemas.runwhen.com/common/v1.json#/$defs/relPath",
+          "description": "a JSON Schema file of this plugin (relative to integration/): the schema the agent is given for the event payload"
         }
       },
       "required": [
@@ -929,6 +995,19 @@
         "deliveries"
       ],
       "additionalProperties": false
+    },
+    "fieldPath": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/bodyPath"
+        },
+        {
+          "type": "string",
+          "pattern": "^\\{\\{inputs\\.[a-z][A-Za-z0-9]*\\}\\}$",
+          "maxLength": 128
+        }
+      ],
+      "description": "a dotted path into the webhook body, or a template `{{inputs.<name>}}` naming a declared auth-method input whose value is that path"
     }
   }
 }

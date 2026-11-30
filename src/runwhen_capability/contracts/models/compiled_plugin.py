@@ -8,7 +8,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, RootModel, constr
 
-from . import common, skill_frontmatter
+from . import agent_template_params, common, skill_frontmatter
 from . import integration as integration_1
 
 
@@ -86,6 +86,9 @@ class Outputs1(BaseModel):
 class Kind(Enum):
     rw_discovery_summary_v1 = "rw.discovery.summary.v1"
     rw_access_v1 = "rw.access.v1"
+    rw_events_v1 = "rw.events.v1"
+    rw_filter_v1 = "rw.filter.v1"
+    rw_objects_v1 = "rw.objects.v1"
 
 
 class Outputs2(BaseModel):
@@ -124,6 +127,16 @@ class Task(BaseModel):
     resources: common.Resources | None = None
     tags: common.Tags
     hash: common.Sha256
+    creates: list[common.ObjectKind] | None = Field(
+        None,
+        description="object kinds this write task creates; only with `readOnly: false`. It should declare an output `objects` of kind rw.objects.v1 (D147).",
+        min_length=1,
+    )
+    actsOn: list[common.ObjectKind] | None = Field(
+        None,
+        description="object kinds this task changes or reads from the ledger (D147)",
+        min_length=1,
+    )
 
 
 class Rule(BaseModel):
@@ -148,6 +161,15 @@ class KnowledgeItem(BaseModel):
     tags: common.Tags | None = None
     body: str
     sha256: common.Sha256
+
+
+class Files(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    agent_md: str = Field(..., alias="agent.md")
+    subscriptions_yaml: str = Field(..., alias="subscriptions.yaml")
+    params_yaml: str = Field(..., alias="params.yaml")
 
 
 class Role2(Enum):
@@ -221,6 +243,16 @@ class CompiledTask(BaseModel):
     resources: common.Resources | None = None
     tags: common.Tags
     hash: common.Sha256
+    creates: list[common.ObjectKind] | None = Field(
+        None,
+        description="object kinds this write task creates; only with `readOnly: false`. It should declare an output `objects` of kind rw.objects.v1 (D147).",
+        min_length=1,
+    )
+    actsOn: list[common.ObjectKind] | None = Field(
+        None,
+        description="object kinds this task changes or reads from the ledger (D147)",
+        min_length=1,
+    )
 
 
 class CompiledOutput1(BaseModel):
@@ -273,6 +305,14 @@ class Skill(BaseModel):
     taskNames: list[common.Slug]
 
 
+class Agents(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    files: Files
+    params: agent_template_params.AgentTemplateParams
+
+
 class Integration(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
@@ -301,3 +341,7 @@ class CompiledPlugin(BaseModel):
     tasks: list[Task]
     rules: list[Rule]
     knowledge: list[KnowledgeItem]
+    agents: dict[constr(max_length=64, pattern=r"^[a-z0-9]+(-[a-z0-9]+)*$"), Agents] | None = Field(
+        None,
+        description="The plugin's agent templates (D149), by name: the three files of agents/<name>/ as authored, and params.yaml parsed.",
+    )

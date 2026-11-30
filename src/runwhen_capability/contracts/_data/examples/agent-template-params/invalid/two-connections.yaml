@@ -1,0 +1,4 @@
+# expect: /params Too many items match
+params:
+  - { name: first, title: First, type: connection }
+  - { name: second, title: Second, type: connection }

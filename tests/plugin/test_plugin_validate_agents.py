@@ -1,0 +1,529 @@
+"""runwhen_capability.plugin.validate: trigger subjects, parse tasks and field paths, event/filter/
+objects outputs, write tasks' `creates`, and agent templates (agent-package INTERFACE 1.1-1.3, 3, 5;
+D143 D144 D147 D149); one test per semantic rule."""
+
+from __future__ import annotations
+
+import json
+
+import pytest
+import yaml
+from _plugin_fixtures import (
+    TreeEntry,
+    data_of,
+    drop,
+    edit,
+    kube_entries,
+    put,
+    with_event_tasks,
+)
+
+from runwhen_capability.contracts import load_yaml
+from runwhen_capability.plugin import PluginInvalid, compile_entries, validate_entries
+
+INTEGRATION = "integration/integration.yaml"
+TASKS = "skills/k8s-base/tasks.yaml"
+
+
+def diagnostics(entries):
+    return validate_entries(entries)
+
+
+def errors(entries):
+    return [d for d in validate_entries(entries) if d.severity == "error"]
+
+
+def warnings(entries):
+    return [d for d in validate_entries(entries) if d.severity == "warning"]
+
+
+def only(entries, code):
+    hits = [d for d in validate_entries(entries) if d.code == code]
+    assert len(hits) == 1, validate_entries(entries)
+    return hits[0]
+
+
+def dump(doc) -> str:
+    return yaml.safe_dump(doc, sort_keys=False)
+
+
+def with_triggers(triggers: dict, entries=None, *, inputs: dict | None = None):
+    """kube-mini with the event tasks, `triggers`, and an auth method input per name in `inputs`."""
+    entries = with_event_tasks(entries or kube_entries())
+    if inputs:
+        entries = edit(
+            entries,
+            INTEGRATION,
+            "    native: passthrough\n",
+            "    native: passthrough\n    inputs: " + json.dumps(inputs) + "\n",
+        )
+    return edit(entries, INTEGRATION, "permissions:", dump({"triggers": triggers}) + "permissions:")
+
+
+def webhook(**over) -> dict:
+    t = {
+        "title": "T",
+        "deliveries": ["webhook"],
+        "webhook": {"secret": "generated", "scheme": {"type": "bearer"}},
+    }
+    t.update(over)
+    return t
+
+
+def scheduled(**over) -> dict:
+    t = {"title": "T", "deliveries": ["schedule"], "schedule": "2m", "poll": "k8s-base/poll"}
+    t.update(over)
+    return t
+
+
+# -- trigger declaration -------------------------------------------------------------
+
+
+def test_a_trigger_with_subject_updates_parse_and_field_paths_validates():
+    triggers = {
+        "pod.changed": scheduled(
+            deliveries=["schedule", "webhook"],
+            webhook={"secret": "generated", "scheme": {"type": "bearer"}},
+            subject={"type": "pod"},
+            parse="k8s-base/parse",
+        ),
+        "pod.note": webhook(
+            subject={"type": "pod"},
+            updates="pod.changed",
+            fieldPaths={
+                "subjectKey": "{{inputs.keyPath}}",
+                "externalId": "metadata.name",
+                "match": {"namespace": "metadata.namespace"},
+            },
+        ),
+    }
+    entries = with_triggers(triggers, inputs={"keyPath": {"type": "string"}})
+    assert errors(entries) == []
+    assert warnings(entries) == []
+
+
+def test_updates_names_another_trigger_of_this_integration():
+    d = only(with_triggers({"t": scheduled(updates="nope")}), "E_TRIGGER")
+    assert d.path == "/triggers/t/updates"
+    assert "nope" in d.message
+
+
+def test_updates_may_not_name_the_trigger_itself():
+    d = only(with_triggers({"t": scheduled(updates="t")}), "E_TRIGGER")
+    assert d.path == "/triggers/t/updates"
+    assert "itself" in d.message
+
+
+def test_parse_names_a_task_of_this_plugin():
+    entries = with_triggers({"t": webhook(parse="k8s-base/nope")})
+    d = only(entries, "E_TRIGGER_TASK_UNKNOWN")
+    assert d.path == "/triggers/t/parse"
+
+
+def test_parse_needs_a_webhook_delivery():
+    d = only(with_triggers({"t": scheduled(parse="k8s-base/parse")}), "E_TRIGGER")
+    assert d.path == "/triggers/t/parse"
+    assert "webhook" in d.message
+
+
+def test_field_paths_need_a_webhook_delivery():
+    t = scheduled(fieldPaths={"subjectKey": "a.b"})
+    d = only(with_triggers({"t": t}), "E_TRIGGER")
+    assert d.path == "/triggers/t/fieldPaths"
+    assert "webhook" in d.message
+
+
+def test_field_paths_need_a_subject_key():
+    entries = with_triggers({"t": webhook(fieldPaths={"title": "a.b"})})
+    d = only(entries, "E_SCHEMA")
+    assert d.path == "/triggers/t/fieldPaths"
+    assert "subjectKey" in d.message
+
+
+def test_a_field_path_template_names_a_declared_input():
+    t = webhook(fieldPaths={"subjectKey": "{{inputs.keyPath}}"})
+    d = only(with_triggers({"t": t}), "E_TRIGGER")
+    assert d.path == "/triggers/t/fieldPaths/subjectKey"
+    assert "keyPath" in d.message
+    assert errors(with_triggers({"t": t}, inputs={"keyPath": {"type": "string"}})) == []
+
+
+def test_a_match_field_path_template_names_a_declared_input():
+    t = webhook(fieldPaths={"subjectKey": "a.b", "match": {"group": "{{inputs.nope}}"}})
+    d = only(with_triggers({"t": t}), "E_TRIGGER")
+    assert d.path == "/triggers/t/fieldPaths/match/group"
+
+
+@pytest.mark.parametrize("over", [{"refetch": "k8s-base/refetch"}, {"parse": "k8s-base/parse"}])
+def test_a_webhook_trigger_with_refetch_or_parse_validates(over):
+    assert errors(with_triggers({"t": webhook(**over)})) == []
+
+
+def test_a_webhook_trigger_needs_refetch_parse_or_field_paths():
+    d = only(with_triggers({"t": webhook()}), "E_TRIGGER")
+    assert d.path == "/triggers/t"
+    assert "refetch" in d.message and "parse" in d.message and "fieldPaths" in d.message
+
+
+def test_payload_schema_is_a_json_file_of_the_plugin():
+    t = webhook(refetch="k8s-base/refetch", payloadSchema="./schemas/payload.json")
+    d = only(with_triggers({"t": t}), "E_TRIGGER_SCHEMA_MISSING")
+    assert d.path == "/triggers/t/payloadSchema"
+    entries = put(with_triggers({"t": t}), "integration/schemas/payload.json", "{}")
+    assert errors(entries) == []
+    entries = put(entries, "integration/schemas/payload.json", "[1]")
+    assert only(entries, "E_SCHEMA_FILE_INVALID").path == "/triggers/t/payloadSchema"
+
+
+# -- trigger task outputs --------------------------------------------------------------
+
+
+def with_task_outputs(entries, task: str, outputs: str):
+    """Replace the `outputs:` block of k8s-base task `task` (from the event tasks)."""
+    text = data_of(entries, TASKS)
+    head, _, rest = text.partition(f"  - name: {task}\n")
+    body, sep, tail = rest.partition("\n  - name:")
+    start = body.index("    outputs:")
+    body = body[:start] + outputs
+    return put(entries, TASKS, head + f"  - name: {task}\n" + body + sep + tail)
+
+
+def test_a_poll_task_without_an_events_output_is_an_error():
+    entries = with_task_outputs(with_triggers({"t": scheduled()}), "poll", "    outputs: {}\n")
+    entries = put(
+        entries,
+        TASKS,
+        data_of(entries, TASKS).replace("outputs: {}", "outputs:\n      x: { schema: string }"),
+    )
+    d = only(entries, "E_TRIGGER")
+    assert d.path == "/triggers/t/poll"
+    assert "rw.events.v1" in d.message
+
+
+def test_a_parse_task_without_an_events_output_is_an_error():
+    entries = with_triggers({"t": webhook(parse="k8s-base/should-handle")})
+    d = only(entries, "E_TRIGGER")
+    assert d.path == "/triggers/t/parse"
+
+
+def test_a_poll_with_a_plain_schema_events_output_is_a_warning():
+    """Linear's poll declares `events: {schema: ./schemas/events.v1.json}`."""
+    entries = with_task_outputs(
+        with_triggers({"t": scheduled()}),
+        "poll",
+        "    outputs:\n      events: { schema: string }\n",
+    )
+    assert errors(entries) == []
+    d = only(entries, "W_TRIGGER_EVENTS_OUTPUT")
+    assert d.severity == "warning"
+    assert d.path == "/triggers/t/poll"
+
+
+def test_a_refetch_without_an_events_output_is_a_warning():
+    """Linear's refetch returns the record itself (`issue`), not envelopes."""
+    t = webhook(refetch="k8s-base/should-handle")
+    entries = with_triggers({"t": t})
+    assert errors(entries) == []
+    assert only(entries, "W_TRIGGER_EVENTS_OUTPUT").path == "/triggers/t/refetch"
+
+
+# -- output kinds ------------------------------------------------------------------------
+
+
+def test_the_new_output_kinds_are_accepted():
+    assert errors(with_event_tasks(kube_entries())) == []
+
+
+def test_an_unknown_output_kind_is_a_schema_error():
+    entries = edit(
+        with_event_tasks(kube_entries()), TASKS, "kind: rw.filter.v1", "kind: rw.filter.v9"
+    )
+    assert only(entries, "E_SCHEMA").path.endswith("/outputs/decision")
+
+
+# -- creates / actsOn ----------------------------------------------------------------------
+
+
+def test_creates_is_only_for_a_write_task():
+    entries = edit(
+        with_event_tasks(kube_entries()),
+        TASKS,
+        "creates: [kubernetes/note]",
+        "creates: [kubernetes/note]",
+    )
+    entries = put(
+        entries,
+        TASKS,
+        data_of(entries, TASKS).replace(
+            "    readOnly: true\n    inputs:\n      cursor",
+            "    readOnly: true\n    creates: [kubernetes/note]\n    inputs:\n      cursor",
+        ),
+    )
+    d = only(entries, "E_TASK_CREATES_READONLY")
+    assert d.file == TASKS
+    assert d.path.endswith("/creates")
+
+
+def test_acts_on_is_allowed_on_a_read_task():
+    entries = put(
+        with_event_tasks(kube_entries()),
+        TASKS,
+        data_of(with_event_tasks(kube_entries()), TASKS).replace(
+            "    readOnly: true\n    inputs:\n      cursor",
+            "    readOnly: true\n    actsOn: [kubernetes/pod]\n    inputs:\n      cursor",
+        ),
+    )
+    assert errors(entries) == []
+
+
+def test_creates_wants_an_objects_output_of_kind_rw_objects():
+    entries = with_event_tasks(kube_entries())
+    assert warnings(entries) == []
+    entries = put(
+        entries,
+        TASKS,
+        data_of(entries, TASKS).replace(
+            "objects: { kind: rw.objects.v1 }", "objects: { schema: string }"
+        ),
+    )
+    d = only(entries, "W_TASK_CREATES_OBJECTS")
+    assert d.severity == "warning"
+    assert d.path.endswith("/creates")
+    assert errors(entries) == []
+
+
+# -- agent templates -----------------------------------------------------------------------
+
+AGENT_TRIGGER = {
+    "pod.changed": {
+        "title": "Pod changed",
+        "deliveries": ["schedule"],
+        "schedule": "2m",
+        "poll": "k8s-base/poll",
+        "subject": {"type": "pod"},
+    }
+}
+AGENT_MD = """\
+---
+title: Pod responder
+description: Looks at changed pods.
+models: { primary: standard }
+connections: [{{params.connection}}]
+writes: ["kubernetes:k8s-base/add-note"]
+writes_require_approval: ["kubernetes:k8s-base/add-note", "workspace:notify/page"]
+---
+Handle pods in {{params.namespace}}.
+"""
+SUBSCRIPTIONS = """\
+- trigger: "{{params.connection}}/pod.changed"
+  match: { namespace: "{{params.namespace}}" }
+  filter: "kubernetes:k8s-base/should-handle"
+  prompt: "Pod {{subject.title}} changed"
+- schedule: 15m
+  prompt: Sweep the pods.
+"""
+PARAMS = """\
+params:
+  - { name: connection, title: Cluster, type: connection }
+  - { name: namespace, title: Namespace, type: string, values_from: k8s-base/poll, default: x }
+approvals:
+  - { task: k8s-base/add-note, policy: auto }
+"""
+
+
+def template_files(agent=AGENT_MD, subscriptions=SUBSCRIPTIONS, params=PARAMS):
+    return {"agent.md": agent, "subscriptions.yaml": subscriptions, "params.yaml": params}
+
+
+def with_agent(name="pods", files=None, entries=None):
+    entries = entries or with_triggers(AGENT_TRIGGER)
+    for fname, text in (files or template_files()).items():
+        entries = put(entries, f"agents/{name}/{fname}", text)
+    return entries
+
+
+def test_a_plugin_agent_template_validates():
+    entries = with_agent()
+    assert errors(entries) == []
+    assert warnings(entries) == []
+
+
+def test_an_agent_template_name_is_a_slug():
+    d = only(with_agent("Pod_Responder"), "E_AGENT_TEMPLATE")
+    assert d.file == "agents/Pod_Responder/"
+    assert "name" in d.message
+
+
+def test_an_agent_template_has_its_three_files():
+    entries = drop(with_agent(), "agents/pods/params.yaml")
+    d = only(entries, "E_AGENT_TEMPLATE")
+    assert d.file == "agents/pods/params.yaml"
+    assert "missing" in d.message
+
+
+def test_an_agent_dir_holds_only_the_three_files():
+    entries = put(with_agent(), "agents/pods/extra.md", "x")
+    d = only(entries, "E_PATH_NOT_ALLOWED")
+    assert d.file == "agents/pods/extra.md"
+
+
+def test_params_yaml_breaks_its_schema():
+    params = PARAMS.replace("policy: auto", "policy: maybe")
+    d = only(with_agent(files=template_files(params=params)), "E_SCHEMA")
+    assert d.file == "agents/pods/params.yaml"
+    assert d.path == "/approvals/0/policy"
+
+
+def test_params_yaml_needs_exactly_one_connection_param():
+    params = PARAMS.replace(
+        "{ name: connection, title: Cluster, type: connection }",
+        "{ name: connection, title: Cluster, type: string }",
+    )
+    d = only(with_agent(files=template_files(params=params)), "E_SCHEMA")
+    assert d.file == "agents/pods/params.yaml"
+    assert d.path == "/params"
+
+
+def test_param_names_are_unique():
+    params = PARAMS + "  - { name: namespace, title: Again, type: string }\n"
+    params = params.replace("approvals:\n  - { task: k8s-base/add-note, policy: auto }\n", "") + (
+        "approvals:\n  - { task: k8s-base/add-note, policy: auto }\n"
+    )
+    d = only(with_agent(files=template_files(params=params)), "E_AGENT_TEMPLATE_PARAM")
+    assert d.file == "agents/pods/params.yaml"
+    assert "duplicate" in d.message
+
+
+def test_params_yaml_that_is_not_yaml_is_e_yaml():
+    d = only(with_agent(files=template_files(params="params: [")), "E_YAML")
+    assert d.file == "agents/pods/params.yaml"
+
+
+def test_values_from_and_approvals_name_tasks_of_this_plugin():
+    params = PARAMS.replace("values_from: k8s-base/poll", "values_from: k8s-base/nope")
+    d = only(with_agent(files=template_files(params=params)), "E_AGENT_TEMPLATE_REF")
+    assert d.file == "agents/pods/params.yaml"
+    assert d.path == "/params/1/values_from"
+    params = PARAMS.replace("task: k8s-base/add-note", "task: k8s-base/gone")
+    d = only(with_agent(files=template_files(params=params)), "E_AGENT_TEMPLATE_REF")
+    assert d.path == "/approvals/0/task"
+
+
+def test_agent_frontmatter_is_validated_after_substituting_params():
+    """`connections: [{{params.connection}}]` is not YAML until substituted."""
+    agent = AGENT_MD.replace("models: { primary: standard }", "models: { primary: standard, x: 1 }")
+    d = only(with_agent(files=template_files(agent=agent)), "E_SCHEMA")
+    assert d.file == "agents/pods/agent.md"
+    assert d.path == "/models"
+
+
+def test_agent_frontmatter_unknown_key_is_refused():
+    agent = AGENT_MD.replace("title: Pod responder", "title: Pod responder\ntools: [x]")
+    d = only(with_agent(files=template_files(agent=agent)), "E_SCHEMA")
+    assert d.file == "agents/pods/agent.md"
+    assert "tools" in d.message
+
+
+def test_agent_md_without_frontmatter_is_e_yaml():
+    d = only(with_agent(files=template_files(agent="Just text.\n")), "E_YAML")
+    assert d.file == "agents/pods/agent.md"
+
+
+def test_subscriptions_are_validated_after_substituting_params():
+    subs = SUBSCRIPTIONS.replace("- schedule: 15m", "- schedule: 15m\n  mode: workspace.chat")
+    d = only(with_agent(files=template_files(subscriptions=subs)), "E_SCHEMA")
+    assert d.file == "agents/pods/subscriptions.yaml"
+    assert d.path == "/1"
+
+
+def test_every_params_reference_names_a_declared_param():
+    agent = AGENT_MD.replace("{{params.namespace}}", "{{params.nope}}")
+    d = only(with_agent(files=template_files(agent=agent)), "E_AGENT_TEMPLATE_PARAM")
+    assert d.file == "agents/pods/agent.md"
+    assert "nope" in d.message
+    subs = SUBSCRIPTIONS.replace('"{{params.namespace}}"', '"{{params.nope2}}"')
+    d = only(with_agent(files=template_files(subscriptions=subs)), "E_AGENT_TEMPLATE_PARAM")
+    assert d.file == "agents/pods/subscriptions.yaml"
+    assert "nope2" in d.message
+
+
+def test_a_trigger_is_the_connection_param_and_a_trigger_type():
+    subs = SUBSCRIPTIONS.replace("{{params.connection}}/pod.changed", "prod-cluster/pod.changed")
+    d = only(with_agent(files=template_files(subscriptions=subs)), "E_AGENT_TEMPLATE_TRIGGER")
+    assert d.file == "agents/pods/subscriptions.yaml"
+    assert d.path == "/0/trigger"
+    subs = SUBSCRIPTIONS.replace(
+        "{{params.connection}}/pod.changed", "{{params.namespace}}/pod.changed"
+    )
+    d = only(with_agent(files=template_files(subscriptions=subs)), "E_AGENT_TEMPLATE_TRIGGER")
+    assert "connection param" in d.message
+
+
+def test_a_trigger_type_is_a_trigger_of_this_plugin():
+    subs = SUBSCRIPTIONS.replace("pod.changed", "pod.gone")
+    d = only(with_agent(files=template_files(subscriptions=subs)), "E_AGENT_TEMPLATE_TRIGGER")
+    assert d.path == "/0/trigger"
+    assert "pod.gone" in d.message
+
+
+def test_writes_name_tasks_of_this_plugin():
+    agent = AGENT_MD.replace(
+        'kubernetes:k8s-base/add-note"]\nwrites_require',
+        'kubernetes:k8s-base/nope"]\nwrites_require',
+    )
+    d = only(with_agent(files=template_files(agent=agent)), "E_AGENT_TEMPLATE_REF")
+    assert d.file == "agents/pods/agent.md"
+    assert d.path == "/writes/0"
+
+
+def test_writes_require_approval_names_tasks_of_this_plugin():
+    agent = AGENT_MD.replace(
+        '"kubernetes:k8s-base/add-note", "workspace', '"kubernetes:k8s-base/zzz", "workspace'
+    )
+    d = only(with_agent(files=template_files(agent=agent)), "E_AGENT_TEMPLATE_REF")
+    assert d.path == "/writes_require_approval/0"
+
+
+def test_a_filter_names_a_task_of_this_plugin():
+    subs = SUBSCRIPTIONS.replace("k8s-base/should-handle", "k8s-base/nope")
+    d = only(with_agent(files=template_files(subscriptions=subs)), "E_AGENT_TEMPLATE_REF")
+    assert d.file == "agents/pods/subscriptions.yaml"
+    assert d.path == "/0/filter"
+
+
+def test_refs_to_other_plugins_and_the_workspace_are_not_checked():
+    agent = AGENT_MD.replace("workspace:notify/page", "other:thing/do")
+    assert errors(with_agent(files=template_files(agent=agent))) == []
+
+
+# -- compile ---------------------------------------------------------------------------------
+
+
+def test_compile_carries_agent_templates():
+    doc = compile_entries(with_agent())
+    agents = doc["agents"]
+    assert list(agents) == ["pods"]
+    assert agents["pods"]["files"] == template_files()
+    assert agents["pods"]["params"] == load_yaml(PARAMS)
+
+
+def test_compile_without_templates_has_no_agents_key():
+    assert "agents" not in compile_entries(with_event_tasks(kube_entries()))
+
+
+def test_compile_refuses_an_invalid_template():
+    entries = put(with_agent(), "agents/pods/params.yaml", "params: []\n")
+    with pytest.raises(PluginInvalid):
+        compile_entries(entries)
+
+
+def test_compile_carries_creates_and_acts_on():
+    doc = compile_entries(with_event_tasks(kube_entries()))
+    task = next(t for t in doc["tasks"] if t["name"] == "add-note")
+    assert task["creates"] == ["kubernetes/note"]
+    assert task["actsOn"] == ["kubernetes/pod"]
+    assert "creates" not in next(t for t in doc["tasks"] if t["name"] == "poll")
+
+
+def test_template_entries_are_tree_entries():
+    assert isinstance(with_agent()[0], TreeEntry)

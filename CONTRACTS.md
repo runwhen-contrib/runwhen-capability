@@ -119,7 +119,7 @@ no owner scope (D71).
 - `readOnly` is required; `readOnly: false` requires `effects` and `destructive` (D62).
 - An input is **required unless it has a `default` or says `required: false`** (call F3). Settings always have a `default` (call F4).
 - Credentials: a type name, or a list of names and `{type, vars}`; all of a task's credentials must come from connections on one runner (D46). `runwhen/sync` is platform-minted (D44).
-- Output names may not be `status` or `errors`. An output is data (`schema`: a `./schemas/<n>.v<N>.json` file or compact notation), an artifact, or a platform `kind` (`rw.discovery.summary.v1`, `rw.access.v1`).
+- Output names may not be `status` or `errors`. An output is data (`schema`: a `./schemas/<n>.v<N>.json` file or compact notation), an artifact, or a platform `kind` (`rw.discovery.summary.v1`, `rw.access.v1`, `rw.events.v1`, `rw.filter.v1`, `rw.objects.v1`).
 - `script` is under `scripts/`; Python `main(ctx, **inputs)`, bash via `rw.sh`.
 
 What a script sees (the runner and `rwtask run` set the same names):
@@ -275,7 +275,9 @@ unpacking (D29, D23):
   `[{type, vars?}]`, each permission with its canonical `hash`, merged settings,
   inputs with `required` resolved, an `inputSchema` (JSON Schema), outputs with
   their JSON Schema inlined, and the task `hash` (VER-6, archive.md);
-- `rules[]` with body and word count; `knowledge[]` with body.
+- `rules[]` with body and word count; `knowledge[]` with body;
+- `agents{}` (only when the plugin has agent templates): per template name, `files` (`agent.md`,
+  `subscriptions.yaml`, `params.yaml` as authored) and `params` (params.yaml parsed).
 
 **Every path in the compiled doc is relative to the plugin root**, the same
 paths the lease and the archive use: `skills[].files`, `tasks[].script` and any
@@ -626,3 +628,35 @@ Additive: no route, field or schema was removed, and every document that validat
 | V7-1 | Registry problem code `E_BAD_REQUEST` (lane D, plugin-registry#13 @7211d78; `registry-api.openapi.yaml` copied verbatim): a request parameter or body that is malformed, not a plugin or snapshot problem. It is 422 for request validation and route-level parameter checks (the `:draft` `branch` and `message`, a malformed `expectedSha256`), and 400 or 416 for a malformed or unsatisfiable `Range` on blob and archive GETs. Before v7 these carried `E_UNAVAILABLE`, and a bad `:draft` branch carried `E_INVALID_PLUGIN`. Path-parameter errors stay 404 `E_NOT_FOUND`; `E_INVALID_PLUGIN`, `E_INVALID_SNAPSHOT` and `E_UNAVAILABLE` keep their meanings. | B (papi's registry client passes 4xx codes through; nothing keys on `E_UNAVAILABLE`, checked by lane D), D (server, shipped) |
 | V7-2 | Runner attempt token, S20 (runner ↔ executor wire; behaviour, not a schema). The `POST /v1/tasks/next` 200 body may carry `dispatch`, a decimal uint64 string naming this hand-out of the request. The executor (`rwtask serve`) echoes it as `X-RW-Dispatch: <dispatch>` on `POST /v1/tasks/{requestId}/result`, `PUT .../artifacts/{name}`, `GET .../artifacts/in/{input}` and `GET .../code` (plain and `?sha256=`), so a result or artifact from a superseded attempt is refused (the runner answers 404) instead of being taken as the current one. An older runner sends no `dispatch` and gets no header; an invalid value (not a decimal uint64) is ignored, never a task failure. | C (runner sends `dispatch` and checks the header; runwhen-runner#112) |
 
+## Agent triggers, events and templates (agent-package)
+
+Additive: every document that validated before still does (Linear included). Implements
+agent-package INTERFACE 1, 3 and 5 (D143, D144, D147, D149).
+
+- **Trigger declaration** (`integration.schema.json`): a trigger may add `subject: {type}`,
+  `updates: <trigger>` (another trigger of the same integration whose events are later updates
+  for the same subjects), `parse: <skill>/<task>`, `fieldPaths` and `payloadSchema`.
+  `fieldPaths` is `{subjectKey (required), externalId, title, state, kind, version, match: {<name>: <path>}}`;
+  each value is a dotted body path or `{{inputs.<name>}}` naming an auth-method input.
+  `parse` and `fieldPaths` need `webhook` in `deliveries`, and a webhook trigger needs one of
+  `refetch`, `parse` or `fieldPaths` (`E_TRIGGER`). `rwtask validate` also requires a poll or
+  parse task to declare an output of kind `rw.events.v1` (`E_TRIGGER`); a refetch task, or a poll
+  whose `events` output is a plain `schema:`, only warns (`W_TRIGGER_EVENTS_OUTPUT`).
+  `payloadSchema` is a JSON file under `integration/` (`E_TRIGGER_SCHEMA_MISSING`).
+- **Output kinds**: `rw.events.v1` (array of at most 500 envelopes `{subject, kind, self, version,
+  match, payload}`), `rw.filter.v1` (`{decision: accept|skip, reason?, context?}`; `reason` is required
+  to skip) and `rw.objects.v1` (array of at most 100 `{kind, id, url?, title?, action, state?}`).
+- **Write tasks**: `creates: [<kind>]` (only with `readOnly: false`, `E_TASK_CREATES_READONLY`) and
+  `actsOn: [<kind>]`, where a kind is `<integration>/<type>`. A task with `creates` should declare an
+  output `objects` of kind `rw.objects.v1` (`W_TASK_CREATES_OBJECTS`). The compiled task carries both.
+- **Agent files** (`agent-frontmatter`, `agent-subscriptions`, `workspace-trigger` schemas): the
+  workspace's `.runwhen/agents/<name>/` and `.runwhen/triggers/<name>.yaml`.
+- **Agent templates**: a plugin may ship `agents/<name>/{agent.md, subscriptions.yaml, params.yaml}`
+  (`agent-template-params` schema: exactly one `connection` param). `rwtask validate` substitutes
+  `{{params.*}}` with placeholders, checks the other two files against their schemas, requires each
+  `trigger:` to be `{{params.<connection param>}}/<type>` of a trigger of the plugin, every
+  `{{params.x}}` to be declared, and the plugin's own tasks in `writes`, `writes_require_approval`,
+  `filter`, `values_from` and `approvals` to exist (`E_AGENT_TEMPLATE`, `_PARAM`, `_TRIGGER`, `_REF`).
+- **Builtin `webhook` integration** (`contracts/builtin/webhook/`): credential type `webhook/secret`
+  (platform-generated), inputs `subjectKeyPath` (required) and the optional `*Path` ones, and one
+  `webhook` trigger (hmac-sha256, `X-RW-Signature`) whose `fieldPaths` come from those inputs.

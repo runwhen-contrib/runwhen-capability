@@ -74,6 +74,27 @@ Semantic (errors unless noted)
   webhook block, a webhook block without a webhook delivery, `webhook.secret: provided`
   without exactly one event-edge secret step, `webhook.secret: generated` with one, or
   both `timestampField` and `timestampHeader`.
+  A trigger's `subject`, `updates`, `parse`, `fieldPaths` and `payloadSchema` (INTERFACE 3,
+  D143 D144): `updates` names another trigger of this integration; `parse` and `fieldPaths`
+  need a webhook delivery, and a webhook delivery needs `refetch`, `parse` or `fieldPaths`; a
+  `{{inputs.<x>}}` field path names a declared auth-method input; a poll or parse task
+  without an output of kind rw.events.v1 is an E_TRIGGER (a `refetch`, or a poll with a plain
+  `schema:` output named `events`, is W_TRIGGER_EVENTS_OUTPUT, a warning). `parse` is also
+  checked by E_TRIGGER_TASK_UNKNOWN. E_TRIGGER_SCHEMA_MISSING -- a `payloadSchema` that is
+  not a file under integration/.
+- E_TASK_CREATES_READONLY -- a `readOnly: true` task declares `creates`.
+  W_TASK_CREATES_OBJECTS (warning) -- a task with `creates` has no output of kind
+  rw.objects.v1 (D147).
+- E_AGENT_TEMPLATE -- an `agents/<name>/` whose name is not a slug (63 characters at most)
+  or that lacks one of agent.md, subscriptions.yaml and params.yaml. The three files are
+  checked against agent-frontmatter, agent-subscriptions and agent-template-params (E_SCHEMA;
+  agent.md and subscriptions.yaml after `{{params.*}}` is replaced by a placeholder).
+  E_AGENT_TEMPLATE_PARAM -- a `{{params.<x>}}` naming no declared param, or two params of one
+  name. E_AGENT_TEMPLATE_TRIGGER -- a subscription's `trigger` that is not
+  `{{params.<connection param>}}/<type>` of a trigger of this plugin's integration.
+  E_AGENT_TEMPLATE_REF -- a `writes`, `writes_require_approval`, `filter`, `values_from` or
+  `approvals` task of this plugin that it does not have (refs to other plugins and to the
+  workspace are not checked).
 - E_SKILL_BODY_TOO_LONG -- a SKILL.md body is over 500 lines.
 - W_SCRIPT_READS_TESTS (warning) -- a .py or .sh file under a skill's scripts/ or lib/
   mentions a `tests/` path; a skill's tests/ are not packaged, so a script must not read
@@ -93,12 +114,25 @@ from typing import TYPE_CHECKING, Any
 import yaml
 from jsonschema import exceptions as jsonschema_exceptions
 
-from ..contracts import TreeEntry, load_yaml, validate, validator_for_plugin_schema
+from ..contracts import (
+    TreeEntry,
+    load_yaml,
+    split_frontmatter,
+    validate,
+    validator_for_plugin_schema,
+)
 from ..contracts.plugin_schema import iter_schema_problems
 from ..custom.diagnostics import Diagnostic
 from ..custom.schema_notation import SchemaNotationError, compile_schema_notation
 from .semver import satisfies
-from .tree import E_SKILL_MD_MISSING, E_YAML, INTEGRATION_FILES, PluginTree, load_entries
+from .tree import (
+    AGENT_FILES,
+    E_SKILL_MD_MISSING,
+    E_YAML,
+    INTEGRATION_FILES,
+    PluginTree,
+    load_entries,
+)
 
 E_SCHEMA = "E_SCHEMA"
 E_PLUGIN_MISSING = "E_PLUGIN_MISSING"
@@ -130,6 +164,14 @@ E_SETUP_STEP = "E_SETUP_STEP"
 E_SETUP_TEMPLATE = "E_SETUP_TEMPLATE"
 E_TRIGGER = "E_TRIGGER"
 E_TRIGGER_TASK_UNKNOWN = "E_TRIGGER_TASK_UNKNOWN"
+E_TRIGGER_SCHEMA_MISSING = "E_TRIGGER_SCHEMA_MISSING"
+E_TASK_CREATES_READONLY = "E_TASK_CREATES_READONLY"
+E_AGENT_TEMPLATE = "E_AGENT_TEMPLATE"
+E_AGENT_TEMPLATE_PARAM = "E_AGENT_TEMPLATE_PARAM"
+E_AGENT_TEMPLATE_TRIGGER = "E_AGENT_TEMPLATE_TRIGGER"
+E_AGENT_TEMPLATE_REF = "E_AGENT_TEMPLATE_REF"
+W_TRIGGER_EVENTS_OUTPUT = "W_TRIGGER_EVENTS_OUTPUT"
+W_TASK_CREATES_OBJECTS = "W_TASK_CREATES_OBJECTS"
 W_DEPENDENCY_UNUSED = "W_DEPENDENCY_UNUSED"
 W_SCRIPT_READS_TESTS = "W_SCRIPT_READS_TESTS"
 
@@ -167,6 +209,18 @@ _TEMPLATE_FIXED = frozenset(
 _TEMPLATE_TRIGGER_ONLY = frozenset({"trigger.webhook.url", "trigger.webhook.scheme"})
 _SCHEDULE = re.compile(r"([1-9][0-9]*)(s|m|h)")
 _MIN_SCHEDULE_SECONDS = 60
+EVENTS_KIND = "rw.events.v1"
+OBJECTS_KIND = "rw.objects.v1"
+# A trigger field path that is a template: `{{inputs.<name>}}` (the name of an auth-method input).
+_FIELD_PATH_INPUT = re.compile(r"\{\{inputs\.([A-Za-z0-9]+)\}\}")
+_AGENT_NAME = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
+MAX_AGENT_NAME = 63
+# `{{params.<name>}}` in an agent template's agent.md / subscriptions.yaml.
+_PARAM = re.compile(r"\{\{\s*params\.([A-Za-z0-9_-]+)\s*\}\}")
+# What a param is replaced by to validate a template: the connection placeholder is a slug that
+# a subscription's `trigger` must start with; the others fit any scalar position.
+_CONNECTION_PLACEHOLDER = "connection-placeholder"
+_PARAM_PLACEHOLDER = {"int": "1", "bool": "true"}
 
 
 def validate_entries(
@@ -300,6 +354,7 @@ class _Validator:
         self.check_collection("rules", tree.rules, "rule-frontmatter")
         self.check_collection("knowledge", tree.knowledge, "knowledge-frontmatter")
         self.check_rule_budget()
+        self.check_agents()
         self.check_connections()
         return self.out
 
@@ -683,7 +738,7 @@ class _Validator:
             trigger = _mapping(trigger)
             base = _pointer("triggers", name)
             deliveries = _sequence(trigger.get("deliveries"))
-            for key in ("poll", "refetch"):
+            for key in ("poll", "refetch", "parse"):
                 ref = trigger.get(key)
                 if isinstance(ref, str) and ref not in tasks and self.tasks_loaded(ref):
                     self.add(
@@ -692,6 +747,9 @@ class _Validator:
                         f"{base}/{key}",
                         f"trigger {name!r} {key} names task {ref!r}, which this plugin lacks",
                     )
+                elif isinstance(ref, str) and ref in tasks:
+                    self.check_events_output(file, f"{base}/{key}", name, key, ref)
+            self.check_event_source(file, base, name, trigger, deliveries, auth_inputs)
             if "schedule" in deliveries:
                 self.check_schedule(file, base, name, trigger)
             webhook = trigger.get("webhook")
@@ -748,6 +806,113 @@ class _Validator:
                         f"trigger {name!r} has webhook.secret: provided, so its setup needs "
                         f"exactly one secret step with store: event-edge (found {len(stored)})",
                     )
+
+    def check_event_source(
+        self, file: str, base: str, name: str, trigger: dict, deliveries: list, auth_inputs: dict
+    ) -> None:
+        """`updates`, `parse`, `fieldPaths` and `payloadSchema` of one trigger, and where a
+        webhook delivery gets its envelopes (INTERFACE 3)."""
+        updates = trigger.get("updates")
+        if isinstance(updates, str):
+            if updates == name:
+                self.add(
+                    E_TRIGGER,
+                    file,
+                    f"{base}/updates",
+                    f"trigger {name!r} updates itself; updates names another trigger",
+                )
+            elif updates not in _mapping(self.integration.get("triggers")):
+                self.add(
+                    E_TRIGGER,
+                    file,
+                    f"{base}/updates",
+                    f"trigger {name!r} updates {updates!r}, not a trigger of this integration",
+                )
+        by_webhook = "webhook" in deliveries
+        for key in ("parse", "fieldPaths"):
+            if key in trigger and isinstance(trigger.get("deliveries"), list) and not by_webhook:
+                self.add(
+                    E_TRIGGER,
+                    file,
+                    f"{base}/{key}",
+                    f"trigger {name!r} has {key}, which reads a webhook body, but deliveries "
+                    "lacks webhook",
+                )
+        if by_webhook and not any(k in trigger for k in ("refetch", "parse", "fieldPaths")):
+            self.add(
+                E_TRIGGER,
+                file,
+                base,
+                f"trigger {name!r} delivers by webhook, so it needs refetch, parse or "
+                "fieldPaths to turn a delivery into events",
+            )
+        paths = _mapping(trigger.get("fieldPaths"))
+        for key, value in paths.items():
+            if key == "match":
+                for match_key, item in _mapping(value).items():
+                    self.check_field_path(
+                        file, f"{base}/fieldPaths/match/{match_key}", item, auth_inputs
+                    )
+            else:
+                self.check_field_path(file, f"{base}/fieldPaths/{key}", value, auth_inputs)
+        ref = trigger.get("payloadSchema")
+        if isinstance(ref, str):
+            where = f"{base}/payloadSchema"
+            path = self.integration_path(ref)
+            if path is None or path not in self.tree.files:
+                self.add(
+                    E_TRIGGER_SCHEMA_MISSING,
+                    file,
+                    where,
+                    f"payload schema {ref!r} is not a file under integration/",
+                )
+            else:
+                self.check_json_object(file, where, path)
+
+    def check_field_path(self, file: str, where: str, value: Any, auth_inputs: dict) -> None:
+        match = _FIELD_PATH_INPUT.fullmatch(value) if isinstance(value, str) else None
+        if match and match.group(1) not in auth_inputs:
+            self.add(
+                E_TRIGGER,
+                file,
+                where,
+                f"{value} names {match.group(1)!r}, which no auth method declares as an input",
+            )
+
+    def find_task(self, ref: str) -> dict | None:
+        skill_name, _, task_name = ref.partition("/")
+        skill = self.tree.skills.get(skill_name)
+        for task in _sequence(_mapping(skill.tasks if skill else None).get("tasks")):
+            if isinstance(task, dict) and task.get("name") == task_name:
+                return task
+        return None
+
+    def check_events_output(self, file: str, where: str, name: str, key: str, ref: str) -> None:
+        """A trigger's poll, refetch and parse tasks return rw.events.v1 (D144). Tasks written
+        before the kind existed return the envelopes through a plain `schema:` output named
+        `events`, and a refetch may return the record itself: both are warnings."""
+        task = self.find_task(ref)
+        if task is None:
+            return
+        outputs = _mapping(task.get("outputs"))
+        if any(_mapping(spec).get("kind") == EVENTS_KIND for spec in outputs.values()):
+            return
+        plain = isinstance(_mapping(outputs.get("events")).get("schema"), str)
+        if key == "refetch" or plain:
+            self.add(
+                W_TRIGGER_EVENTS_OUTPUT,
+                file,
+                where,
+                f"trigger {name!r} {key} task {ref!r} has no output of kind {EVENTS_KIND}"
+                + (" (its `events` output has a plain schema)" if plain else ""),
+            )
+        else:
+            self.add(
+                E_TRIGGER,
+                file,
+                where,
+                f"trigger {name!r} {key} task {ref!r} must declare an output of kind {EVENTS_KIND}",
+            )
 
     def tasks_loaded(self, ref: str) -> bool:
         """False when the skill `ref` names has a tasks.yaml that failed to load."""
@@ -987,6 +1152,7 @@ class _Validator:
                 self.check_param_patterns(file, _pointer("tasks", i, "settings", setting), spec)
             self.check_outputs(skill_name, skill, file, i, task)
             self.check_inputs(skill_name, skill, file, i, task)
+            self.check_creates(file, i, task)
             ref = f"{skill_name}/{name}" if isinstance(name, str) else None
             credentials = self.check_credentials(file, i, task, defaults, ref)
             self.check_permissions(file, i, task, credentials)
@@ -1030,6 +1196,32 @@ class _Validator:
                     self.check_json_object(file, where, f"skills/{skill_name}/{resolved}")
             else:
                 self.check_notation(file, where, value)
+
+    def check_creates(self, file: str, i: int, task: dict) -> None:
+        """`creates` is for a write task, which should return the objects it made (D147)."""
+        if not task.get("creates"):
+            return
+        where = _pointer("tasks", i, "creates")
+        if task.get("readOnly") is True:
+            self.add(
+                E_TASK_CREATES_READONLY,
+                file,
+                where,
+                f"task {task.get('name')!r} is readOnly: true, so it creates nothing; "
+                "creates is for a write task",
+            )
+        has_objects = any(
+            name == "objects" and _mapping(spec).get("kind") == OBJECTS_KIND
+            for name, spec in _mapping(task.get("outputs")).items()
+        )
+        if not has_objects:
+            self.add(
+                W_TASK_CREATES_OBJECTS,
+                file,
+                where,
+                f"task {task.get('name')!r} declares creates but no output `objects` "
+                f"of kind {OBJECTS_KIND}",
+            )
 
     def check_notation(self, file: str, where: str, value: str) -> None:
         try:
@@ -1237,6 +1429,162 @@ class _Validator:
                     f"rules/{stem}.md",
                     None,
                     f"rule body is {words} words; the limit is {MAX_RULE_WORDS}",
+                )
+
+    # -- agent templates -----------------------------------------------------------------
+
+    def check_agents(self) -> None:
+        for name in sorted(self.tree.agents):
+            self.check_agent(name)
+
+    def check_agent(self, name: str) -> None:
+        agent = self.tree.agents[name]
+        base = f"agents/{name}/"
+        if not _AGENT_NAME.fullmatch(name) or len(name) > MAX_AGENT_NAME:
+            self.add(
+                E_AGENT_TEMPLATE,
+                base,
+                None,
+                f"agent template name {name!r} must be lowercase words joined by '-' "
+                f"({MAX_AGENT_NAME} characters at most)",
+            )
+        for fname in AGENT_FILES:
+            if fname not in agent.files:
+                self.add(
+                    E_AGENT_TEMPLATE,
+                    base + fname,
+                    None,
+                    f"agent template {name!r} is missing {fname}",
+                )
+        declared = self.check_agent_params(base + "params.yaml", agent.files.get("params.yaml"))
+        if "agent.md" in agent.files:
+            self.check_agent_md(base + "agent.md", agent.files["agent.md"], declared)
+        if "subscriptions.yaml" in agent.files:
+            self.check_agent_subscriptions(
+                base + "subscriptions.yaml", agent.files["subscriptions.yaml"], declared
+            )
+
+    def check_agent_params(self, file: str, data: bytes | None) -> dict[str, str] | None:
+        """params.yaml against its schema and the rules it cannot express; the declared
+        `{name: type}`, or None when the file is missing or unreadable (then no `{{params.*}}`
+        reference can be checked)."""
+        if data is None:
+            return None
+        try:
+            doc = load_yaml(data.decode("utf-8"))
+        except (yaml.YAMLError, ValueError, RecursionError) as exc:
+            self.add(E_YAML, file, None, f"not valid YAML 1.2: {exc}")
+            return None
+        self.schema("agent-template-params", doc, file)
+        declared: dict[str, str] = {}
+        for i, param in enumerate(_sequence(_mapping(doc).get("params"))):
+            param = _mapping(param)
+            pname = param.get("name")
+            if isinstance(pname, str):
+                if pname in declared:
+                    self.add(
+                        E_AGENT_TEMPLATE_PARAM,
+                        file,
+                        _pointer("params", i, "name"),
+                        f"duplicate param {pname!r}",
+                    )
+                declared[pname] = param.get("type") if isinstance(param.get("type"), str) else ""
+            self.check_task_ref(
+                E_AGENT_TEMPLATE_REF,
+                file,
+                _pointer("params", i, "values_from"),
+                param.get("values_from"),
+            )
+        for i, row in enumerate(_sequence(_mapping(doc).get("approvals"))):
+            self.check_task_ref(
+                E_AGENT_TEMPLATE_REF,
+                file,
+                _pointer("approvals", i, "task"),
+                _mapping(row).get("task"),
+            )
+        return declared
+
+    def check_task_ref(self, code: str, file: str, where: str, ref: Any) -> None:
+        """`ref` is `<skill>/<task>`, or `<plugin>:<skill>/<task>`: when it names this plugin,
+        the task must exist (another plugin's, and the workspace's, are not visible here)."""
+        if not isinstance(ref, str) or self.plugin is None:
+            return
+        plugin_name, colon, local = ref.rpartition(":")
+        if colon and plugin_name != _mapping(self.plugin).get("name"):
+            return
+        if local not in self.task_names() and self.tasks_loaded(local):
+            self.add(code, file, where, f"{ref!r} is not a task of this plugin")
+
+    def substitute(self, file: str, text: str, declared: dict[str, str] | None) -> str:
+        """`text` with each `{{params.<x>}}` replaced by a placeholder fit for its type; an
+        undeclared name is E_AGENT_TEMPLATE_PARAM (when the params are known)."""
+
+        def fill(match: re.Match) -> str:
+            kind = (declared or {}).get(match.group(1))
+            if declared is not None and kind is None:
+                self.add(
+                    E_AGENT_TEMPLATE_PARAM,
+                    file,
+                    None,
+                    f"{{{{params.{match.group(1)}}}}} is not a declared param",
+                )
+            if kind == "connection":
+                return _CONNECTION_PLACEHOLDER
+            return _PARAM_PLACEHOLDER.get(kind or "", "value")
+
+        return _PARAM.sub(fill, text)
+
+    def check_agent_md(self, file: str, data: bytes, declared: dict[str, str] | None) -> None:
+        try:
+            text = data.decode("utf-8")
+        except UnicodeDecodeError:
+            self.add(E_YAML, file, None, "not valid UTF-8")
+            return
+        try:
+            frontmatter, _body = split_frontmatter(self.substitute(file, text, declared))
+        except (yaml.YAMLError, ValueError, RecursionError) as exc:
+            self.add(E_YAML, file, None, f"not valid YAML 1.2 frontmatter: {exc}")
+            return
+        self.schema("agent-frontmatter", frontmatter, file)
+        for key in ("writes", "writes_require_approval"):
+            for i, ref in enumerate(_sequence(frontmatter.get(key))):
+                self.check_task_ref(E_AGENT_TEMPLATE_REF, file, _pointer(key, i), ref)
+
+    def check_agent_subscriptions(
+        self, file: str, data: bytes, declared: dict[str, str] | None
+    ) -> None:
+        try:
+            text = self.substitute(file, data.decode("utf-8"), declared)
+            doc = load_yaml(text)
+        except (yaml.YAMLError, ValueError, RecursionError) as exc:
+            self.add(E_YAML, file, None, f"not valid YAML 1.2: {exc}")
+            return
+        self.schema("agent-subscriptions", doc, file)
+        triggers = _mapping(self.integration.get("triggers")) if self.integration else {}
+        for i, item in enumerate(_sequence(doc)):
+            item = _mapping(item)
+            self.check_task_ref(
+                E_AGENT_TEMPLATE_REF, file, _pointer(i, "filter"), item.get("filter")
+            )
+            ref = item.get("trigger")
+            if not isinstance(ref, str):
+                continue
+            where = _pointer(i, "trigger")
+            connection, _, trigger_type = ref.partition("/")
+            if connection != _CONNECTION_PLACEHOLDER:
+                self.add(
+                    E_AGENT_TEMPLATE_TRIGGER,
+                    file,
+                    where,
+                    f"trigger {ref!r} must be {{{{params.<connection param>}}}}/<trigger type>, "
+                    "with the template's connection param as the connection",
+                )
+            elif trigger_type not in triggers:
+                self.add(
+                    E_AGENT_TEMPLATE_TRIGGER,
+                    file,
+                    where,
+                    f"trigger type {trigger_type!r} is not a trigger of this plugin's integration",
                 )
 
     def check_connections(self) -> None:

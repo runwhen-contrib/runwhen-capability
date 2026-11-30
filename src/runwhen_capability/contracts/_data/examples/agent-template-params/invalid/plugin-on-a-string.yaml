@@ -1,0 +1,4 @@
+# expect: /params/1 False schema does not allow
+params:
+  - { name: connection, title: Connection, type: connection }
+  - { name: groups, title: Groups, type: string, plugin: servicenow }

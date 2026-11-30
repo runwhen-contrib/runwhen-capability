@@ -1,0 +1,155 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.runwhen.com/workspace-trigger/v1.json",
+  "title": "WorkspaceTrigger",
+  "description": ".runwhen/triggers/<name>.yaml: a custom trigger of workspace scope (agent-package INTERFACE 1.3).",
+  "type": "object",
+  "properties": {
+    "connection": {
+      "$ref": "https://schemas.runwhen.com/common/v1.json#/$defs/slug"
+    },
+    "delivery": {
+      "enum": [
+        "schedule",
+        "webhook"
+      ]
+    },
+    "schedule": {
+      "$ref": "https://schemas.runwhen.com/common/v1.json#/$defs/duration"
+    },
+    "poll_task": {
+      "$ref": "https://schemas.runwhen.com/common/v1.json#/$defs/agentTaskRef",
+      "description": "schedule: outputs rw.events.v1 and nextCursor"
+    },
+    "parse_task": {
+      "$ref": "https://schemas.runwhen.com/common/v1.json#/$defs/agentTaskRef",
+      "description": "webhook: optional; else field_paths"
+    },
+    "field_paths": {
+      "type": "object",
+      "properties": {
+        "subject_key": {
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*$",
+          "maxLength": 128
+        },
+        "external_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*$",
+          "maxLength": 128
+        },
+        "title": {
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*$",
+          "maxLength": 128
+        },
+        "state": {
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*$",
+          "maxLength": 128
+        },
+        "kind": {
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*$",
+          "maxLength": 128
+        },
+        "version": {
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*$",
+          "maxLength": 128
+        },
+        "match": {
+          "type": "object",
+          "maxProperties": 50,
+          "additionalProperties": {
+            "type": "string",
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*$",
+            "maxLength": 128
+          }
+        }
+      },
+      "required": [
+        "subject_key"
+      ],
+      "additionalProperties": false
+    },
+    "subject": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "$ref": "https://schemas.runwhen.com/common/v1.json#/$defs/slug"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false
+    },
+    "updates": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*/[a-z0-9]+([._-][a-z0-9]+)*$",
+      "maxLength": 160,
+      "description": "<connection>/<plugin trigger type>: later events for the same subject"
+    }
+  },
+  "required": [
+    "connection",
+    "delivery",
+    "subject"
+  ],
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "delivery": {
+            "const": "schedule"
+          }
+        },
+        "required": [
+          "delivery"
+        ]
+      },
+      "then": {
+        "required": [
+          "schedule",
+          "poll_task"
+        ],
+        "properties": {
+          "parse_task": false,
+          "field_paths": false
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "delivery": {
+            "const": "webhook"
+          }
+        },
+        "required": [
+          "delivery"
+        ]
+      },
+      "then": {
+        "anyOf": [
+          {
+            "required": [
+              "parse_task"
+            ]
+          },
+          {
+            "required": [
+              "field_paths"
+            ]
+          }
+        ],
+        "properties": {
+          "schedule": false,
+          "poll_task": false
+        }
+      }
+    }
+  ]
+}

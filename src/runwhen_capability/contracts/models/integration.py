@@ -259,7 +259,7 @@ class Secret(Enum):
     provided = "provided"
 
 
-class Type1(Enum):
+class Type2(Enum):
     hmac_sha256 = "hmac-sha256"
     bearer = "bearer"
 
@@ -273,7 +273,7 @@ class Scheme(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
     )
-    type: Type1
+    type: Type2
     signatureHeader: HeaderName | None = None
     encoding: Encoding | None = None
     prefix: str | None = Field(None, max_length=64, min_length=1)
@@ -293,7 +293,7 @@ class Webhook(BaseModel):
     recordRef: BodyPath | None = None
 
 
-class Type2(Enum):
+class Type3(Enum):
     choose = "choose"
     input = "input"
     secret = "secret"
@@ -312,7 +312,7 @@ class Step(BaseModel):
         extra="forbid",
     )
     id: common.Slug
-    type: Type2
+    type: Type3
     title: str | None = Field(None, max_length=128, min_length=1)
     when: StepWhen | None = None
     options: list[Option] | None = Field(None, max_length=20, min_length=1)
@@ -337,22 +337,31 @@ class Setup1(BaseModel):
     steps: list[Step] = Field(..., max_length=20, min_length=1)
 
 
-class Trigger(BaseModel):
+class Subject(BaseModel):
+    """
+    the subject type this trigger's events carry (e.g. incident)
+    """
+
     model_config = ConfigDict(
         extra="forbid",
     )
-    title: str = Field(..., max_length=128, min_length=1)
-    description: str | None = Field(None, max_length=1024, min_length=1)
-    deliveries: list[Delivery] = Field(..., max_length=2, min_length=1)
-    schedule: str | None = Field(
-        None,
-        description="poll interval, at least 60s (the SDK checks the floor)",
-        pattern="^[1-9][0-9]*(s|m|h)$",
+    type: common.Slug
+
+
+class FieldPath1(RootModel[str]):
+    root: str = Field(
+        ...,
+        description="a dotted path into the webhook body, or a template `{{inputs.<name>}}` naming a declared auth-method input whose value is that path",
+        max_length=128,
+        pattern="^\\{\\{inputs\\.[a-z][A-Za-z0-9]*\\}\\}$",
     )
-    poll: common.TaskRef | None = None
-    refetch: common.TaskRef | None = None
-    webhook: Webhook | None = None
-    setup: Setup1 | None = None
+
+
+class FieldPath(RootModel[BodyPath | FieldPath1]):
+    root: BodyPath | FieldPath1 = Field(
+        ...,
+        description="a dotted path into the webhook body, or a template `{{inputs.<name>}}` naming a declared auth-method input whose value is that path",
+    )
 
 
 class AuthMethods(BaseModel):
@@ -391,6 +400,64 @@ class AuthMethods1(BaseModel):
     contexts: bool | None = None
     inputs: dict[constr(pattern=r"^[a-z][A-Za-z0-9]*$"), common.AuthInputSpec] | None = None
     setup: Setup | None = None
+
+
+class FieldPaths(BaseModel):
+    """
+    webhook bodies with no parse task: where the envelope fields are; needs `webhook` in deliveries
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    subjectKey: FieldPath
+    externalId: FieldPath | None = None
+    title: FieldPath | None = None
+    state: FieldPath | None = None
+    kind: FieldPath | None = None
+    version: FieldPath | None = None
+    match: dict[constr(pattern=r"^[A-Za-z][A-Za-z0-9_]*$", max_length=64), FieldPath] | None = (
+        Field(None, max_length=50)
+    )
+
+
+class Trigger(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    title: str = Field(..., max_length=128, min_length=1)
+    description: str | None = Field(None, max_length=1024, min_length=1)
+    deliveries: list[Delivery] = Field(..., max_length=2, min_length=1)
+    schedule: str | None = Field(
+        None,
+        description="poll interval, at least 60s (the SDK checks the floor)",
+        pattern="^[1-9][0-9]*(s|m|h)$",
+    )
+    poll: common.TaskRef | None = None
+    refetch: common.TaskRef | None = None
+    webhook: Webhook | None = None
+    setup: Setup1 | None = None
+    subject: Subject | None = Field(
+        None, description="the subject type this trigger's events carry (e.g. incident)"
+    )
+    updates: str | None = Field(
+        None,
+        description="another trigger of this integration whose events are later updates for the same subjects",
+        max_length=64,
+        pattern="^[a-z0-9]+([._-][a-z0-9]+)*$",
+    )
+    parse: common.TaskRef | None = Field(
+        None,
+        description="webhook parse task: input `body` (object) and `headers` (object), output kind rw.events.v1; needs `webhook` in deliveries",
+    )
+    fieldPaths: FieldPaths | None = Field(
+        None,
+        description="webhook bodies with no parse task: where the envelope fields are; needs `webhook` in deliveries",
+    )
+    payloadSchema: common.RelPath | None = Field(
+        None,
+        description="a JSON Schema file of this plugin (relative to integration/): the schema the agent is given for the event payload",
+    )
 
 
 class Integration(BaseModel):

@@ -1,0 +1,4 @@
+# expect: /params/1 should not be valid under
+params:
+  - { name: connection, title: Connection, type: connection }
+  - { name: groups, title: Groups, type: list, values: [a], values_from: servicenow-base/list-groups }

@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.runwhen.com/rw.filter.v1/v1.json",
+  "title": "FilterDecision",
+  "description": "Output kind of a subscription's filter task (INTERFACE 1.2): accept the event or skip it.",
+  "type": "object",
+  "properties": {
+    "decision": {
+      "enum": [
+        "accept",
+        "skip"
+      ]
+    },
+    "reason": {
+      "type": "string",
+      "maxLength": 500
+    },
+    "context": {
+      "type": "object"
+    }
+  },
+  "required": [
+    "decision"
+  ],
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "decision": {
+            "const": "skip"
+          }
+        },
+        "required": [
+          "decision"
+        ]
+      },
+      "then": {
+        "required": [
+          "reason"
+        ]
+      }
+    }
+  ]
+}

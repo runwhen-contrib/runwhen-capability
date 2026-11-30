@@ -1,0 +1,4 @@
+# expect: /0/kind 'reopened' is not one of
+- subject: { type: incident, key: abc }
+  kind: reopened
+  version: "1"

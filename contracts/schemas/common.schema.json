@@ -53,7 +53,7 @@
       "type": "string",
       "pattern": "^[a-z0-9]+(-[a-z0-9]+)*(/[^/\\s]+)+$",
       "maxLength": 2048,
-      "description": "platform/<plural>/<name>/\u2026, e.g. kubernetes/clusters/prod-east/namespaces/payments"
+      "description": "platform/<plural>/<name>/…, e.g. kubernetes/clusters/prod-east/namespaces/payments"
     },
     "duration": {
       "type": "string",
@@ -424,6 +424,24 @@
         "canonicalKey"
       ],
       "additionalProperties": false
+    },
+    "objectKind": {
+      "type": "string",
+      "pattern": "^[a-z0-9-]+/[a-z0-9_.-]+$",
+      "maxLength": 128,
+      "description": "<integration>/<object type>, e.g. servicenow/comment, github/pull_request (D147)"
+    },
+    "modelChoice": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "description": "a model id, or one of the tiers fast | standard | deep"
+    },
+    "agentTaskRef": {
+      "type": "string",
+      "pattern": "^(workspace|[a-z0-9]+(-[a-z0-9]+)*):[a-z0-9-]+/[a-z0-9_-]+$",
+      "maxLength": 255,
+      "description": "<plugin>:<skill>/<task> or workspace:<skill>/<task>"
     }
   }
 }

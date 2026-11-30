@@ -1,0 +1,5 @@
+# expect: /0 'cursor' was unexpected
+- subject: { type: incident, key: abc }
+  kind: created
+  version: "1"
+  cursor: x

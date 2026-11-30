@@ -1,0 +1,4 @@
+# expect: /0/action 'deleted' is not one of
+- kind: servicenow/comment
+  id: "1"
+  action: deleted

@@ -1,0 +1,11 @@
+# expect: /tasks/0/creates/0 'comment' does not match
+apiVersion: runwhen.com/tasks/v1
+tasks:
+  - name: add-work-note
+    title: Add a work note
+    description: Adds a work note.
+    script: scripts/add_work_note.py
+    readOnly: false
+    effects: [Adds a note]
+    destructive: false
+    creates: [comment]
