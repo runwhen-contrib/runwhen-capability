@@ -261,3 +261,25 @@ def test_a_timestamp_is_a_field_or_a_header_not_both():
     t["webhook"]["scheme"].update(timestampField="ts", timestampHeader="X-Ts")
     d = only(with_triggers({"t": t}), "E_TRIGGER")
     assert d.path == "/triggers/t/webhook/scheme/timestampHeader"
+
+
+def test_a_lone_closing_brace_pair_is_text_but_an_unclosed_template_is_not():
+    patch = """kubectl patch sa x -p '{"metadata":{"annotations":{"a":"{{ runner.name }}"}}}'"""
+    assert errors(setup_of([action(commands=[{"title": "c", "template": patch}])])) == []
+    d = only(setup_of([action(instructions="{{ a {{ connection.name }} }}")]), "E_SETUP_TEMPLATE")
+    assert "unclosed" in d.message
+
+
+def test_template_answers_may_name_a_step_id_that_starts_with_a_digit():
+    choose = {
+        "id": "2fa",
+        "type": "choose",
+        "title": "T",
+        "options": [{"value": "v", "title": "V"}],
+    }
+    assert errors(setup_of([choose, action(instructions="{{ answers.2fa }}")])) == []
+
+
+def test_an_empty_template_is_refused():
+    d = only(setup_of([action(instructions="{{}}")]), "E_SETUP_TEMPLATE")
+    assert "{{}}" in d.message

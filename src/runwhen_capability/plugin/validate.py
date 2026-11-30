@@ -142,7 +142,8 @@ _DEFAULT_INTEGRATION_FILE = "integration/integration.yaml"
 
 # `{{ path }}` in a setup step's text (INTERFACE 1.3): spaces optional, no filters or blocks.
 _TEMPLATE = re.compile(r"\{\{([^{}]*)\}\}")
-_TEMPLATE_PATH = re.compile(r"[a-z][A-Za-z0-9]*(?:\.[A-Za-z][A-Za-z0-9-]*)*")
+# A segment after the root may start with a digit: `answers.<stepId>` takes a slug.
+_TEMPLATE_PATH = re.compile(r"[a-z][A-Za-z0-9]*(?:\.[A-Za-z0-9][A-Za-z0-9-]*)*")
 _TEMPLATE_FIXED = frozenset(
     {
         "connection.name",
@@ -595,15 +596,16 @@ class _Validator:
             for key in ("title", "template"):
                 fields.append((f"commands/{j}/{key}", _mapping(command).get(key)))
         for field, text in fields:
-            if not isinstance(text, str) or "{{" not in text and "}}" not in text:
+            if not isinstance(text, str) or "{{" not in text:
                 continue
-            leftover = _TEMPLATE.sub("", text)
-            if "{{" in leftover or "}}" in leftover:
+            # Only an unclosed `{{` is an error: a lone `}}` is plain text (a JSON
+            # argument in a command, `-p '{"a":{"b":"{{ x }}"}}'`, ends in one).
+            if "{{" in _TEMPLATE.sub("", text):
                 self.add(
                     E_SETUP_TEMPLATE,
                     file,
                     f"{where}/{field}",
-                    "unbalanced {{ }}; a variable is written {{ path }}",
+                    "an unclosed {{; a variable is written {{ path }}",
                 )
             for match in _TEMPLATE.finditer(text):
                 problem = self.template_problem(match.group(1).strip(), earlier, inputs, trigger)
