@@ -5,7 +5,7 @@ with the wheel and sdist attached to the GitHub Release.
 
 ## Unreleased
 
-Agent triggers, event envelopes and agent templates (agent-package INTERFACE 1, 3, 5; D143, D144, D147, D149). Additive.
+Agent triggers, event envelopes and agent templates (agent-package INTERFACE 1, 3, 5; D143, D144, D147, D149). Additive in the schemas; `rwtask validate` adds two trigger rules that a 0.7.0 trigger can fail: a webhook trigger needs `refetch`, `parse` or `fieldPaths`, and a poll task needs an output of kind `rw.events.v1` (a plain `events` schema output only warns). Every plugin in runwhen-plugins still validates with no errors.
 
 ### Added
 

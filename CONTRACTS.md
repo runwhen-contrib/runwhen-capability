@@ -630,8 +630,11 @@ Additive: no route, field or schema was removed, and every document that validat
 
 ## Agent triggers, events and templates (agent-package)
 
-Additive: every document that validated before still does (Linear included). Implements
-agent-package INTERFACE 1, 3 and 5 (D143, D144, D147, D149).
+Additive in the schemas: every document that validated against them before still does. `rwtask
+validate` adds two trigger rules a 0.7.0 trigger can fail (a webhook trigger without `refetch`,
+`parse` or `fieldPaths`; a poll task without a `rw.events.v1` output); every plugin in
+runwhen-plugins, Linear included, still validates with no errors. Implements agent-package
+INTERFACE 1, 3 and 5 (D143, D144, D147, D149).
 
 - **Trigger declaration** (`integration.schema.json`): a trigger may add `subject: {type}`,
   `updates: <trigger>` (another trigger of the same integration whose events are later updates

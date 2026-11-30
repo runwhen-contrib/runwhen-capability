@@ -447,6 +447,14 @@ def test_every_params_reference_names_a_declared_param():
     assert "nope2" in d.message
 
 
+@pytest.mark.parametrize("ref", ["{{params.namespace.x}}", "{{ params.namespace | upper }}"])
+def test_a_params_reference_that_is_not_a_plain_name_is_refused(ref):
+    subs = SUBSCRIPTIONS.replace("Pod {{subject.title}}", "Pod " + ref)
+    d = only(with_agent(files=template_files(subscriptions=subs)), "E_AGENT_TEMPLATE_PARAM")
+    assert d.file == "agents/pods/subscriptions.yaml"
+    assert "params.namespace" in d.message
+
+
 def test_a_trigger_is_the_connection_param_and_a_trigger_type():
     subs = SUBSCRIPTIONS.replace("{{params.connection}}/pod.changed", "prod-cluster/pod.changed")
     d = only(with_agent(files=template_files(subscriptions=subs)), "E_AGENT_TEMPLATE_TRIGGER")

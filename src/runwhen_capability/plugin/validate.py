@@ -89,9 +89,10 @@ Semantic (errors unless noted)
   or that lacks one of agent.md, subscriptions.yaml and params.yaml. The three files are
   checked against agent-frontmatter, agent-subscriptions and agent-template-params (E_SCHEMA;
   agent.md and subscriptions.yaml after `{{params.*}}` is replaced by a placeholder).
-  E_AGENT_TEMPLATE_PARAM -- a `{{params.<x>}}` naming no declared param, or two params of one
-  name. E_AGENT_TEMPLATE_TRIGGER -- a subscription's `trigger` that is not
-  `{{params.<connection param>}}/<type>` of a trigger of this plugin's integration.
+  E_AGENT_TEMPLATE_PARAM -- a `{{params.<x>}}` naming no declared param, a `{{params.`
+  reference that is not of that form, or two params of one name. E_AGENT_TEMPLATE_TRIGGER --
+  a subscription's `trigger` that is not `{{params.<connection param>}}/<type>` of a trigger
+  of this plugin's integration.
   E_AGENT_TEMPLATE_REF -- a `writes`, `writes_require_approval`, `filter`, `values_from` or
   `approvals` task of this plugin that it does not have (refs to other plugins and to the
   workspace are not checked).
@@ -217,6 +218,9 @@ _AGENT_NAME = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
 MAX_AGENT_NAME = 63
 # `{{params.<name>}}` in an agent template's agent.md / subscriptions.yaml.
 _PARAM = re.compile(r"\{\{\s*params\.([A-Za-z0-9_-]+)\s*\}\}")
+# Any `{{params.` left after substitution is a reference `_PARAM` cannot read (`{{params.a.b}}`,
+# `{{ params.a | x }}`): it would reach the platform unchecked.
+_PARAM_LEFT = re.compile(r"\{\{\s*params\.[^}]*\}?\}?")
 # What a param is replaced by to validate a template: the connection placeholder is a slug that
 # a subscription's `trigger` must start with; the others fit any scalar position.
 _CONNECTION_PLACEHOLDER = "connection-placeholder"
@@ -1532,7 +1536,15 @@ class _Validator:
                 return _CONNECTION_PLACEHOLDER
             return _PARAM_PLACEHOLDER.get(kind or "", "value")
 
-        return _PARAM.sub(fill, text)
+        out = _PARAM.sub(fill, text)
+        for left in _PARAM_LEFT.finditer(out):
+            self.add(
+                E_AGENT_TEMPLATE_PARAM,
+                file,
+                None,
+                f"{left.group(0)!r} is not a param reference; write {{{{params.<name>}}}}",
+            )
+        return out
 
     def check_agent_md(self, file: str, data: bytes, declared: dict[str, str] | None) -> None:
         try:
