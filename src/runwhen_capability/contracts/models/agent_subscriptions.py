@@ -62,6 +62,20 @@ class AgentSubscriptions3(BaseModel):
     enabled: bool | None = None
 
 
+class Filter(BaseModel):
+    """
+    a task whose output has kind rw.filter.v1: its ref, or {task, inputs}
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    task: common.AgentTaskRef
+    inputs: dict[str, str | float | bool | list[str | float | bool]] | None = Field(
+        None, max_length=50
+    )
+
+
 class AgentSubscriptions2(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
@@ -73,8 +87,9 @@ class AgentSubscriptions2(BaseModel):
         pattern="^[a-z0-9]+(-[a-z0-9]+)*/[a-z0-9]+([._-][a-z0-9]+)*$",
     )
     match: dict[str, str | float | bool | Match] | None = Field(None, max_length=50)
-    filter: common.AgentTaskRef | None = Field(
-        None, description="a task whose output has kind rw.filter.v1"
+    filter: common.AgentTaskRef | Filter | None = Field(
+        None,
+        description="a task whose output has kind rw.filter.v1: its ref, or {task, inputs}",
     )
     mode: Mode | None = "workspace.unattended"
     session: Session | None = "continuous"

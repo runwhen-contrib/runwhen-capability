@@ -1563,9 +1563,13 @@ class _Validator:
         triggers = _mapping(self.integration.get("triggers")) if self.integration else {}
         for i, item in enumerate(_sequence(doc)):
             item = _mapping(item)
-            self.check_task_ref(
-                E_AGENT_TEMPLATE_REF, file, _pointer(i, "filter"), item.get("filter")
-            )
+            flt = item.get("filter")
+            if isinstance(flt, dict):
+                self.check_task_ref(
+                    E_AGENT_TEMPLATE_REF, file, _pointer(i, "filter", "task"), flt.get("task")
+                )
+            else:
+                self.check_task_ref(E_AGENT_TEMPLATE_REF, file, _pointer(i, "filter"), flt)
             ref = item.get("trigger")
             if not isinstance(ref, str):
                 continue

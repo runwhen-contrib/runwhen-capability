@@ -82,8 +82,50 @@
             }
           },
           "filter": {
-            "$ref": "https://schemas.runwhen.com/common/v1.json#/$defs/agentTaskRef",
-            "description": "a task whose output has kind rw.filter.v1"
+            "oneOf": [
+              {
+                "$ref": "https://schemas.runwhen.com/common/v1.json#/$defs/agentTaskRef",
+                "description": "a task whose output has kind rw.filter.v1"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "task": {
+                    "$ref": "https://schemas.runwhen.com/common/v1.json#/$defs/agentTaskRef"
+                  },
+                  "inputs": {
+                    "type": "object",
+                    "maxProperties": 50,
+                    "additionalProperties": {
+                      "oneOf": [
+                        {
+                          "type": [
+                            "string",
+                            "number",
+                            "boolean"
+                          ]
+                        },
+                        {
+                          "type": "array",
+                          "items": {
+                            "type": [
+                              "string",
+                              "number",
+                              "boolean"
+                            ]
+                          }
+                        }
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "task"
+                ],
+                "additionalProperties": false
+              }
+            ],
+            "description": "a task whose output has kind rw.filter.v1: its ref, or {task, inputs}"
           },
           "mode": {
             "enum": [

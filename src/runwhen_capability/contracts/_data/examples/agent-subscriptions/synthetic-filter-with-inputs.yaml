@@ -1,0 +1,3 @@
+# source: synthetic (agent-package INTERFACE 1.2 v0.3); a filter given as {task, inputs}
+- trigger: servicenow-prod/incident.changed
+  filter: { task: "servicenow:servicenow-base/should-handle", inputs: { group: DB-Ops, levels: [1, 2] } }

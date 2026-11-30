@@ -527,3 +527,30 @@ def test_compile_carries_creates_and_acts_on():
 
 def test_template_entries_are_tree_entries():
     assert isinstance(with_agent()[0], TreeEntry)
+
+
+def test_a_filter_may_be_a_task_with_inputs():
+    subs = SUBSCRIPTIONS.replace(
+        'filter: "kubernetes:k8s-base/should-handle"',
+        'filter: { task: "kubernetes:k8s-base/should-handle", '
+        'inputs: { ns: "{{params.namespace}}" } }',
+    )
+    assert errors(with_agent(files=template_files(subscriptions=subs))) == []
+
+
+def test_a_filter_object_task_names_a_task_of_this_plugin():
+    subs = SUBSCRIPTIONS.replace(
+        'filter: "kubernetes:k8s-base/should-handle"',
+        'filter: { task: "kubernetes:k8s-base/nope" }',
+    )
+    d = only(with_agent(files=template_files(subscriptions=subs)), "E_AGENT_TEMPLATE_REF")
+    assert d.path == "/0/filter/task"
+
+
+def test_filter_inputs_params_are_declared():
+    subs = SUBSCRIPTIONS.replace(
+        'filter: "kubernetes:k8s-base/should-handle"',
+        'filter: { task: "kubernetes:k8s-base/should-handle", inputs: { ns: "{{params.nope}}" } }',
+    )
+    d = only(with_agent(files=template_files(subscriptions=subs)), "E_AGENT_TEMPLATE_PARAM")
+    assert "nope" in d.message
