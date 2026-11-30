@@ -119,7 +119,7 @@ no owner scope (D71).
 - `readOnly` is required; `readOnly: false` requires `effects` and `destructive` (D62).
 - An input is **required unless it has a `default` or says `required: false`** (call F3). Settings always have a `default` (call F4).
 - Credentials: a type name, or a list of names and `{type, vars}`; all of a task's credentials must come from connections on one runner (D46). `runwhen/sync` is platform-minted (D44).
-- Output names may not be `status` or `errors`. An output is data (`schema`: a `./schemas/<n>.v<N>.json` file or compact notation), an artifact, or a platform `kind` (`rw.discovery.summary.v1`, `rw.access.v1`, `rw.events.v1`, `rw.filter.v1`, `rw.objects.v1`).
+- Output names may not be `status` or `errors`. An output is data (`schema`: a `./schemas/<n>.v<N>.json` file or compact notation), an artifact, or a platform `kind` (`rw.discovery.summary.v1`, `rw.access.v1`, `rw.events.v1`, `rw.filter.v1`, `rw.objects.v1`, `rw.cases.v1`).
 - `script` is under `scripts/`; Python `main(ctx, **inputs)`, bash via `rw.sh`.
 
 What a script sees (the runner and `rwtask run` set the same names):
@@ -648,7 +648,8 @@ INTERFACE 1, 3 and 5 (D143, D144, D147, D149).
   `payloadSchema` is a JSON file under `integration/` (`E_TRIGGER_SCHEMA_MISSING`).
 - **Output kinds**: `rw.events.v1` (array of at most 500 envelopes `{subject, kind, self, version,
   match, payload}`), `rw.filter.v1` (`{decision: accept|skip, reason?, context?}`; `reason` is required
-  to skip) and `rw.objects.v1` (array of at most 100 `{kind, id, url?, title?, action, state?}`).
+  to skip) and `rw.objects.v1` (array of at most 100 `{kind, id, url?, title?, action, state?}`) and
+  `rw.cases.v1` (D150: `{cases: array of at most 1000 {subject: {title, external_id?}, message, context?, reference?, tags?}}`, eval cases from an eval-source task).
 - **Write tasks**: `creates: [<kind>]` (only with `readOnly: false`, `E_TASK_CREATES_READONLY`) and
   `actsOn: [<kind>]`, where a kind is `<integration>/<type>`. A task with `creates` should declare an
   output `objects` of kind `rw.objects.v1` (`W_TASK_CREATES_OBJECTS`). The compiled task carries both.

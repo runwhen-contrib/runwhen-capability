@@ -1,0 +1,3 @@
+# expect: /cases/0 'message' is a required property
+cases:
+  - subject: { title: Pod restarted }

@@ -10,7 +10,7 @@ Agent triggers, event envelopes and agent templates (agent-package INTERFACE 1, 
 ### Added
 
 - **Trigger fields** (`integration.schema.json`): `subject: {type}`, `updates`, `parse` (task ref), `fieldPaths` (`subjectKey` required; dotted paths or `{{inputs.<name>}}`) and `payloadSchema`. `rwtask validate`: `updates` names another trigger, `parse` / `fieldPaths` need a webhook delivery, a webhook trigger needs `refetch`, `parse` or `fieldPaths`, `{{inputs.x}}` names a declared auth input, `parse` is checked by `E_TRIGGER_TASK_UNKNOWN`, a poll or parse task needs an output of kind `rw.events.v1` (`E_TRIGGER`; a refetch, or a poll with a plain `events` schema output, is `W_TRIGGER_EVENTS_OUTPUT`), `E_TRIGGER_SCHEMA_MISSING`.
-- **Output kinds** `rw.events.v1`, `rw.filter.v1`, `rw.objects.v1` (schemas, generated models, examples).
+- **Output kinds** `rw.events.v1`, `rw.filter.v1`, `rw.objects.v1`, `rw.cases.v1` (D150; eval cases from an eval-source task) (schemas, generated models, examples).
 - **`creates` / `actsOn`** on a task (object kinds `<integration>/<type>`); `creates` only on a write task (`E_TASK_CREATES_READONLY`), and `W_TASK_CREATES_OBJECTS` when there is no `objects` output of kind `rw.objects.v1`. Compiled tasks carry both.
 - **Agent schemas** `agent-frontmatter`, `agent-subscriptions`, `workspace-trigger`, `agent-template-params`.
 - **Agent templates in plugins**: `agents/<name>/{agent.md, subscriptions.yaml, params.yaml}`, validated with `{{params.*}}` substituted (`E_AGENT_TEMPLATE`, `E_AGENT_TEMPLATE_PARAM`, `E_AGENT_TEMPLATE_TRIGGER`, `E_AGENT_TEMPLATE_REF`) and compiled into an optional `agents` key of `compiled-plugin`.

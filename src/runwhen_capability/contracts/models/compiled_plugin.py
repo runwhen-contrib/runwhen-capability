@@ -89,6 +89,7 @@ class Kind(Enum):
     rw_events_v1 = "rw.events.v1"
     rw_filter_v1 = "rw.filter.v1"
     rw_objects_v1 = "rw.objects.v1"
+    rw_cases_v1 = "rw.cases.v1"
 
 
 class Outputs2(BaseModel):
