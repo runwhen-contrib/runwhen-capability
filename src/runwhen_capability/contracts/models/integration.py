@@ -60,42 +60,6 @@ class Native(Enum):
     in_cluster_token = "in-cluster-token"
 
 
-class AuthMethods(BaseModel):
-    model_config = ConfigDict(
-        extra="forbid",
-    )
-    title: str | None = Field(None, max_length=128, min_length=1)
-    description: str | None = Field(None, max_length=1024, min_length=1)
-    produces: common.CredentialTypeName
-    accepts: list[common.Slug] = Field(
-        ...,
-        description="credential reference kinds (k8s-secret, vault, file, in-cluster-sa, cloud-identity) or content formats (gcp-sa-key, kubeconfig, ...); a reference matches if its kind or its format is listed",
-        min_length=1,
-    )
-    native: Native
-    script: common.RelPath | None = None
-    contexts: bool | None = None
-    inputs: dict[constr(pattern=r"^[a-z][A-Za-z0-9]*$"), common.AuthInputSpec] | None = None
-
-
-class AuthMethods1(BaseModel):
-    model_config = ConfigDict(
-        extra="forbid",
-    )
-    title: str | None = Field(None, max_length=128, min_length=1)
-    description: str | None = Field(None, max_length=1024, min_length=1)
-    produces: common.CredentialTypeName
-    accepts: list[common.Slug] = Field(
-        ...,
-        description="credential reference kinds (k8s-secret, vault, file, in-cluster-sa, cloud-identity) or content formats (gcp-sa-key, kubeconfig, ...); a reference matches if its kind or its format is listed",
-        min_length=1,
-    )
-    native: Native | None = None
-    script: common.RelPath
-    contexts: bool | None = None
-    inputs: dict[constr(pattern=r"^[a-z][A-Za-z0-9]*$"), common.AuthInputSpec] | None = None
-
-
 class Permissions(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
@@ -163,6 +127,272 @@ class Recognizer(BaseModel):
     propose: Propose
 
 
+class InItem(RootModel[str]):
+    root: str = Field(..., max_length=128, min_length=1)
+
+
+class StepWhen1(BaseModel):
+    """
+    show this step only when an earlier choose or secret step's answer matches
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    step: common.Slug
+    equals: str = Field(..., max_length=128, min_length=1)
+    in_: list[InItem] | None = Field(None, alias="in", max_length=20, min_length=1)
+
+
+class StepWhen2(BaseModel):
+    """
+    show this step only when an earlier choose or secret step's answer matches
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    step: common.Slug
+    equals: str | None = Field(None, max_length=128, min_length=1)
+    in_: list[InItem] = Field(..., alias="in", max_length=20, min_length=1)
+
+
+class StepWhen(RootModel[StepWhen1 | StepWhen2]):
+    root: StepWhen1 | StepWhen2 = Field(
+        ...,
+        description="show this step only when an earlier choose or secret step's answer matches",
+    )
+
+
+class Type(Enum):
+    choose = "choose"
+    input = "input"
+    secret = "secret"
+    external_action = "external-action"
+    verify = "verify"
+
+
+class Option(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    value: str = Field(..., max_length=128, min_length=1)
+    title: str = Field(..., max_length=128, min_length=1)
+    description: str | None = Field(None, max_length=1024, min_length=1)
+
+
+class OptionsFrom(Enum):
+    runner_kubeconfigContexts = "runner.kubeconfigContexts"
+    runner_credentials = "runner.credentials"
+
+
+class Key(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    name: str = Field(..., max_length=64, pattern="^[a-z][A-Za-z0-9]*$")
+    title: str = Field(..., max_length=128, min_length=1)
+    description: str | None = Field(None, max_length=1024, min_length=1)
+
+
+class Command(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    title: str = Field(..., max_length=128, min_length=1)
+    template: str = Field(..., max_length=2048, min_length=1)
+
+
+class SetupStep(BaseModel):
+    """
+    one step of a connection or trigger setup; the checks a schema cannot express (ids, when, templates) are the SDK's
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    id: common.Slug
+    type: Type
+    title: str | None = Field(None, max_length=128, min_length=1)
+    when: StepWhen | None = None
+    options: list[Option] | None = Field(None, max_length=20, min_length=1)
+    optionsFrom: OptionsFrom | None = None
+    inputs: list[common.CamelName] | None = Field(None, min_length=1)
+    keys: list[Key] | None = Field(None, max_length=10, min_length=1)
+    content: common.Slug | None = None
+    store: Literal["event-edge"] | None = Field(
+        None,
+        description="trigger setup only: write to the event edge's verify store, not to the runner",
+    )
+    actor: str | None = Field(None, max_length=128, min_length=1)
+    instructions: str | None = Field(None, max_length=8192, min_length=1)
+    commands: list[Command] | None = Field(None, max_length=10)
+    confirm: str | None = Field(None, max_length=128, min_length=1)
+
+
+class Setup(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    steps: list[SetupStep] = Field(..., max_length=20, min_length=1)
+
+
+class HeaderName(RootModel[str]):
+    root: str = Field(..., max_length=128, pattern="^[A-Za-z0-9-]+$")
+
+
+class BodyPath(RootModel[str]):
+    root: str = Field(
+        ...,
+        max_length=128,
+        pattern="^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*$",
+    )
+
+
+class Delivery(Enum):
+    webhook = "webhook"
+    schedule = "schedule"
+
+
+class Secret(Enum):
+    generated = "generated"
+    provided = "provided"
+
+
+class Type1(Enum):
+    hmac_sha256 = "hmac-sha256"
+    bearer = "bearer"
+
+
+class Encoding(Enum):
+    hex = "hex"
+    base64 = "base64"
+
+
+class Scheme(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    type: Type1
+    signatureHeader: HeaderName | None = None
+    encoding: Encoding | None = None
+    prefix: str | None = Field(None, max_length=64, min_length=1)
+    timestampField: BodyPath | None = None
+    timestampHeader: HeaderName | None = None
+    toleranceSeconds: int | None = Field(None, ge=1, le=3600)
+
+
+class Webhook(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    secret: Secret
+    scheme: Scheme
+    eventIdHeader: HeaderName | None = None
+    eventTypeHeader: HeaderName | None = None
+    recordRef: BodyPath | None = None
+
+
+class Type2(Enum):
+    choose = "choose"
+    input = "input"
+    secret = "secret"
+    external_action = "external-action"
+    verify = "verify"
+    external_action_1 = "external-action"
+    secret_1 = "secret"
+
+
+class Step(BaseModel):
+    """
+    one step of a connection or trigger setup; the checks a schema cannot express (ids, when, templates) are the SDK's
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    id: common.Slug
+    type: Type2
+    title: str | None = Field(None, max_length=128, min_length=1)
+    when: StepWhen | None = None
+    options: list[Option] | None = Field(None, max_length=20, min_length=1)
+    optionsFrom: OptionsFrom | None = None
+    inputs: list[common.CamelName] | None = Field(None, min_length=1)
+    keys: list[Key] | None = Field(None, max_length=10, min_length=1)
+    content: common.Slug | None = None
+    store: Literal["event-edge"] | None = Field(
+        None,
+        description="trigger setup only: write to the event edge's verify store, not to the runner",
+    )
+    actor: str | None = Field(None, max_length=128, min_length=1)
+    instructions: str | None = Field(None, max_length=8192, min_length=1)
+    commands: list[Command] | None = Field(None, max_length=10)
+    confirm: str | None = Field(None, max_length=128, min_length=1)
+
+
+class Setup1(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    steps: list[Step] = Field(..., max_length=20, min_length=1)
+
+
+class Trigger(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    title: str = Field(..., max_length=128, min_length=1)
+    description: str | None = Field(None, max_length=1024, min_length=1)
+    deliveries: list[Delivery] = Field(..., max_length=2, min_length=1)
+    schedule: str | None = Field(
+        None,
+        description="poll interval, at least 60s (the SDK checks the floor)",
+        pattern="^[1-9][0-9]*(s|m|h)$",
+    )
+    poll: common.TaskRef | None = None
+    refetch: common.TaskRef | None = None
+    webhook: Webhook | None = None
+    setup: Setup1 | None = None
+
+
+class AuthMethods(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    title: str | None = Field(None, max_length=128, min_length=1)
+    description: str | None = Field(None, max_length=1024, min_length=1)
+    produces: common.CredentialTypeName
+    accepts: list[common.Slug] = Field(
+        ...,
+        description="credential reference kinds (k8s-secret, vault, file, in-cluster-sa, cloud-identity) or content formats (gcp-sa-key, kubeconfig, ...); a reference matches if its kind or its format is listed",
+        min_length=1,
+    )
+    native: Native
+    script: common.RelPath | None = None
+    contexts: bool | None = None
+    inputs: dict[constr(pattern=r"^[a-z][A-Za-z0-9]*$"), common.AuthInputSpec] | None = None
+    setup: Setup | None = None
+
+
+class AuthMethods1(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    title: str | None = Field(None, max_length=128, min_length=1)
+    description: str | None = Field(None, max_length=1024, min_length=1)
+    produces: common.CredentialTypeName
+    accepts: list[common.Slug] = Field(
+        ...,
+        description="credential reference kinds (k8s-secret, vault, file, in-cluster-sa, cloud-identity) or content formats (gcp-sa-key, kubeconfig, ...); a reference matches if its kind or its format is listed",
+        min_length=1,
+    )
+    native: Native | None = None
+    script: common.RelPath
+    contexts: bool | None = None
+    inputs: dict[constr(pattern=r"^[a-z][A-Za-z0-9]*$"), common.AuthInputSpec] | None = None
+    setup: Setup | None = None
+
+
 class Integration(BaseModel):
     """
     The integration: integration.yaml merged with types.yaml, facets.yaml and dependencies.yaml (D66). Each top-level key may appear in only one file.
@@ -183,6 +413,12 @@ class Integration(BaseModel):
     authMethods: (
         dict[constr(pattern=r"^[a-z0-9]+(-[a-z0-9]+)*$"), AuthMethods | AuthMethods1] | None
     ) = None
+    triggers: (
+        dict[constr(pattern=r"^[a-z0-9]+([._-][a-z0-9]+)*$", max_length=64), Trigger] | None
+    ) = Field(
+        None,
+        description="event types this integration can deliver (webhook and/or scheduled poll), with their setup steps",
+    )
     permissions: Permissions | None = None
     entryPoints: EntryPoints | None = None
     recognizers: list[Recognizer] | None = None

@@ -1,0 +1,3 @@
+# expect: /authMethods/api-key/setup/steps is too long
+platform: linear
+authMethods: { api-key: { produces: linear/api-key, accepts: [vault], native: passthrough, setup: { steps: [{ id: s1, type: verify }, { id: s2, type: verify }, { id: s3, type: verify }, { id: s4, type: verify }, { id: s5, type: verify }, { id: s6, type: verify }, { id: s7, type: verify }, { id: s8, type: verify }, { id: s9, type: verify }, { id: s10, type: verify }, { id: s11, type: verify }, { id: s12, type: verify }, { id: s13, type: verify }, { id: s14, type: verify }, { id: s15, type: verify }, { id: s16, type: verify }, { id: s17, type: verify }, { id: s18, type: verify }, { id: s19, type: verify }, { id: s20, type: verify }, { id: s21, type: verify }, ] } } }

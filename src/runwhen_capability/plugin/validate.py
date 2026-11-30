@@ -58,6 +58,22 @@ Semantic (errors unless noted)
 - E_NON_SECRET_UNKNOWN -- a credential type's `materialize.nonSecret` names a variable
   that its `materialize.env` list does not (contracts-v5; the schema already requires
   `env` to be that list).
+- E_SETUP_STEP -- a setup step (an auth method's `setup`, or a trigger's) breaks a rule
+  the schema cannot express: a repeated step id; a `when` that does not name an earlier
+  choose or secret step; a second `verify`; an `input` step naming an input the method
+  lacks or one that is `derived`; `store: event-edge` outside a trigger, or a trigger
+  secret step that lacks it or has not exactly one key; a `when.equals` / `when.in`
+  value that is not an option of a fixed-list choose step. E_SETUP_TEMPLATE -- a `{{ }}`
+  in a step's text that is not one of the fixed variables (INTERFACE 1.3), pads its path
+  with anything but spaces, or opens with `{{{`; an unclosed `{{`; an `inputs.<x>`
+  naming no declared input; an `answers.<x>` naming no earlier choose step (a secret is
+  shown only through `secret.kind` / `secret.ref`).
+- E_TRIGGER_TASK_UNKNOWN -- a trigger's `poll` or `refetch` names a task this plugin
+  does not have. E_TRIGGER -- a trigger breaks a rule of its own: a schedule delivery
+  without a schedule (at least 60s) and a poll task, a webhook delivery without a
+  webhook block, a webhook block without a webhook delivery, `webhook.secret: provided`
+  without exactly one event-edge secret step, `webhook.secret: generated` with one, or
+  both `timestampField` and `timestampHeader`.
 - E_SKILL_BODY_TOO_LONG -- a SKILL.md body is over 500 lines.
 - W_SCRIPT_READS_TESTS (warning) -- a .py or .sh file under a skill's scripts/ or lib/
   mentions a `tests/` path; a skill's tests/ are not packaged, so a script must not read
@@ -110,6 +126,10 @@ E_SCHEMA_REF = "E_SCHEMA_REF"
 E_TASK_NAME_DUPLICATE = "E_TASK_NAME_DUPLICATE"
 E_REQUIRES_RANGE = "E_REQUIRES_RANGE"
 E_NON_SECRET_UNKNOWN = "E_NON_SECRET_UNKNOWN"
+E_SETUP_STEP = "E_SETUP_STEP"
+E_SETUP_TEMPLATE = "E_SETUP_TEMPLATE"
+E_TRIGGER = "E_TRIGGER"
+E_TRIGGER_TASK_UNKNOWN = "E_TRIGGER_TASK_UNKNOWN"
 W_DEPENDENCY_UNUSED = "W_DEPENDENCY_UNUSED"
 W_SCRIPT_READS_TESTS = "W_SCRIPT_READS_TESTS"
 
@@ -123,6 +143,30 @@ MAX_SKILL_BODY_LINES = 500
 _OUTPUT_SCHEMA_FILE = re.compile(r"schemas/[^/]+\.v[0-9]+\.json")
 _TESTS_PATH = re.compile(r"\btests/")
 _DEFAULT_INTEGRATION_FILE = "integration/integration.yaml"
+
+# `{{ path }}` in a setup step's text (INTERFACE 1.3): spaces optional, no filters or blocks.
+_TEMPLATE = re.compile(r"\{\{([^{}]*)\}\}")
+# A segment after the root may start with a digit: `answers.<stepId>` takes a slug.
+_TEMPLATE_PATH = re.compile(r"[a-z][A-Za-z0-9]*(?:\.[A-Za-z0-9][A-Za-z0-9-]*)*")
+_TEMPLATE_FIXED = frozenset(
+    {
+        "connection.name",
+        "connection.scope",
+        "runner.name",
+        "runner.kind",
+        "runner.namespace",
+        "runner.serviceAccount",
+        "runner.cluster",
+        "runner.cloudIdentity.provider",
+        "runner.cloudIdentity.principal",
+        "secret.kind",
+        "secret.ref",
+        "platform.egressIps",
+    }
+)
+_TEMPLATE_TRIGGER_ONLY = frozenset({"trigger.webhook.url", "trigger.webhook.scheme"})
+_SCHEDULE = re.compile(r"([1-9][0-9]*)(s|m|h)")
+_MIN_SCHEDULE_SECONDS = 60
 
 
 def validate_entries(
@@ -335,6 +379,8 @@ class _Validator:
         self.check_type_chains()
         self.check_facets()
         self.check_auth_scripts()
+        self.check_setup()
+        self.check_triggers()
         self.check_non_secret()
         self.load_permission_validator()
         self.check_entry_points()
@@ -435,6 +481,304 @@ class _Validator:
                     _pointer("authMethods", name, "script"),
                     f"auth script {ref!r} is not a file under integration/",
                 )
+
+    # -- setup steps and triggers ------------------------------------------------
+
+    def task_names(self) -> set[str]:
+        """`<skill>/<task>` of every task of this plugin whose tasks.yaml loaded."""
+        names = set()
+        for skill_name, skill in self.tree.skills.items():
+            if f"skills/{skill_name}/tasks.yaml" in self.broken:
+                continue
+            for task in _sequence(_mapping(skill.tasks).get("tasks")):
+                if isinstance(task, dict) and isinstance(task.get("name"), str):
+                    names.add(f"{skill_name}/{task['name']}")
+        return names
+
+    def check_setup(self) -> None:
+        file = self.key_file("authMethods")
+        for name, method in _mapping(self.integration.get("authMethods")).items():
+            method = _mapping(method)
+            steps = _sequence(_mapping(method.get("setup")).get("steps"))
+            inputs = {k: _mapping(v) for k, v in _mapping(method.get("inputs")).items()}
+            self.check_steps(file, _pointer("authMethods", name, "setup", "steps"), steps, inputs)
+
+    def all_auth_inputs(self) -> dict[str, dict]:
+        found: dict[str, dict] = {}
+        for method in _mapping(self.integration.get("authMethods")).values():
+            for k, v in _mapping(_mapping(method).get("inputs")).items():
+                found.setdefault(k, _mapping(v))
+        return found
+
+    def check_steps(
+        self, file: str, base: str, steps: list, inputs: dict[str, dict], *, trigger=False
+    ) -> None:
+        """The rules of INTERFACE 1.3-1.4 for one ordered list of steps. `inputs` are the
+        names `inputs.<x>` may use (a trigger has none of its own: any auth method's)."""
+        earlier: dict[str, str] = {}  # id -> type of the steps before this one
+        options: dict[str, set] = {}  # id -> option values of an earlier fixed-list choose
+        verify_seen = False
+        for i, step in enumerate(steps):
+            if not isinstance(step, dict):
+                continue
+            where, kind, step_id = f"{base}/{i}", step.get("type"), step.get("id")
+            if isinstance(step_id, str) and step_id in earlier:
+                self.add(E_SETUP_STEP, file, f"{where}/id", f"duplicate step id {step_id!r}")
+            when = _mapping(step.get("when"))
+            ref = when.get("step")
+            if isinstance(ref, str) and earlier.get(ref) not in ("choose", "secret"):
+                why = (
+                    "is not an earlier step"
+                    if ref not in earlier
+                    else f"is a {earlier[ref]} step, not a choose or secret step"
+                )
+                self.add(
+                    E_SETUP_STEP,
+                    file,
+                    f"{where}/when/step",
+                    f"when.step {ref!r} {why}; it must name an earlier choose or secret step",
+                )
+            elif isinstance(ref, str) and ref in options:
+                self.check_when_values(file, f"{where}/when", when, ref, options[ref])
+            if kind == "verify":
+                if verify_seen:
+                    self.add(E_SETUP_STEP, file, where, "a verify step may appear at most once")
+                verify_seen = True
+            if kind == "input":
+                for j, name in enumerate(_sequence(step.get("inputs"))):
+                    if name not in inputs:
+                        self.add(
+                            E_SETUP_STEP,
+                            file,
+                            f"{where}/inputs/{j}",
+                            f"{name!r} is not an input of this auth method",
+                        )
+                    elif inputs[name].get("derived") is True:
+                        self.add(
+                            E_SETUP_STEP,
+                            file,
+                            f"{where}/inputs/{j}",
+                            f"input {name!r} is derived, so it cannot be asked for",
+                        )
+            if kind == "secret":
+                self.check_secret_store(file, where, step, trigger=trigger)
+            chosen = {k for k, v in earlier.items() if v == "choose"}
+            self.check_step_templates(file, where, step, chosen, inputs, trigger=trigger)
+            if isinstance(step_id, str) and step_id not in earlier:
+                earlier[step_id] = kind if isinstance(kind, str) else ""
+                if kind == "choose" and isinstance(step.get("options"), list):
+                    options[step_id] = {
+                        o.get("value") for o in step["options"] if isinstance(o, dict)
+                    }
+
+    def check_when_values(self, file: str, where: str, when: dict, ref: str, values: set) -> None:
+        """`when.equals` / `when.in` against the options of a fixed-list choose step (an
+        `optionsFrom` step's values are only known at setup time, so it is not checked)."""
+        found = [("equals", when.get("equals"))]
+        found += [(f"in/{k}", v) for k, v in enumerate(_sequence(when.get("in")))]
+        for at, value in found:
+            if isinstance(value, str) and value not in values:
+                self.add(
+                    E_SETUP_STEP,
+                    file,
+                    f"{where}/{at}",
+                    f"{value!r} is not an option of choose step {ref!r} "
+                    f"(options: {', '.join(sorted(map(str, values)))})",
+                )
+
+    def check_secret_store(self, file: str, where: str, step: dict, *, trigger: bool) -> None:
+        store = step.get("store")
+        if not trigger:
+            if store is not None:
+                self.add(
+                    E_SETUP_STEP,
+                    file,
+                    f"{where}/store",
+                    "store: event-edge is only allowed under triggers (a trigger's secret steps)",
+                )
+            return
+        if store != "event-edge":
+            self.add(
+                E_SETUP_STEP,
+                file,
+                f"{where}/store",
+                "a secret step of a trigger must set store: event-edge",
+            )
+        keys = step.get("keys")
+        if not isinstance(keys, list) or len(keys) != 1:
+            self.add(
+                E_SETUP_STEP,
+                file,
+                f"{where}/keys",
+                "a secret step of a trigger has exactly one entry in keys",
+            )
+
+    def check_step_templates(
+        self, file: str, where: str, step: dict, earlier: set[str], inputs, *, trigger: bool
+    ) -> None:
+        fields: list[tuple[str, Any]] = [
+            (key, step.get(key)) for key in ("title", "actor", "instructions", "confirm")
+        ]
+        for j, command in enumerate(_sequence(step.get("commands"))):
+            for key in ("title", "template"):
+                fields.append((f"commands/{j}/{key}", _mapping(command).get(key)))
+        for field, text in fields:
+            if not isinstance(text, str) or "{{" not in text:
+                continue
+            if "{{{" in text:
+                self.add(
+                    E_SETUP_TEMPLATE,
+                    file,
+                    f"{where}/{field}",
+                    "{{{ is not allowed; a variable is written {{ path }}",
+                )
+                continue
+            # Only an unclosed `{{` is an error: a lone `}}` is plain text (a JSON
+            # argument in a command, `-p '{"a":{"b":"{{ x }}"}}'`, ends in one).
+            if "{{" in _TEMPLATE.sub("", text):
+                self.add(
+                    E_SETUP_TEMPLATE,
+                    file,
+                    f"{where}/{field}",
+                    "an unclosed {{; a variable is written {{ path }}",
+                )
+            for match in _TEMPLATE.finditer(text):
+                problem = self.template_problem(match.group(1), earlier, inputs, trigger)
+                if problem:
+                    self.add(E_SETUP_TEMPLATE, file, f"{where}/{field}", problem)
+
+    @staticmethod
+    def template_problem(inner: str, chosen: set[str], inputs, trigger: bool) -> str | None:
+        """`chosen` are the ids of the earlier choose steps, the only ones with answers."""
+        path = inner.strip(" ")
+        if path.strip() != path:
+            return f"{{{{{inner}}}}}: only spaces may pad a variable (no tabs or newlines)"
+        if not _TEMPLATE_PATH.fullmatch(path):
+            return f"{{{{{path}}}}} is not a variable (no filters or blocks, only {{{{ path }}}})"
+        root, _, rest = path.partition(".")
+        if root == "inputs" and rest:
+            if rest not in inputs:
+                return f"{{{{{path}}}}}: {rest!r} is not a declared input"
+            return None
+        if root == "answers" and rest:
+            if rest not in chosen:
+                return (
+                    f"{{{{{path}}}}}: {rest!r} is not an earlier choose step of this setup "
+                    "(only a choose step has an answer; use secret.kind / secret.ref for a secret)"
+                )
+            return None
+        if path in _TEMPLATE_FIXED:
+            return None
+        if path in _TEMPLATE_TRIGGER_ONLY:
+            if trigger:
+                return None
+            return f"{{{{{path}}}}} is only available in a trigger's setup"
+        return f"{{{{{path}}}}} is not a known template variable"
+
+    def check_triggers(self) -> None:
+        file = self.key_file("triggers")
+        tasks = self.task_names()
+        auth_inputs = self.all_auth_inputs()
+        for name, trigger in _mapping(self.integration.get("triggers")).items():
+            trigger = _mapping(trigger)
+            base = _pointer("triggers", name)
+            deliveries = _sequence(trigger.get("deliveries"))
+            for key in ("poll", "refetch"):
+                ref = trigger.get(key)
+                if isinstance(ref, str) and ref not in tasks and self.tasks_loaded(ref):
+                    self.add(
+                        E_TRIGGER_TASK_UNKNOWN,
+                        file,
+                        f"{base}/{key}",
+                        f"trigger {name!r} {key} names task {ref!r}, which this plugin lacks",
+                    )
+            if "schedule" in deliveries:
+                self.check_schedule(file, base, name, trigger)
+            webhook = trigger.get("webhook")
+            if "webhook" in deliveries and not isinstance(webhook, dict):
+                self.add(
+                    E_TRIGGER,
+                    file,
+                    f"{base}/webhook",
+                    f"trigger {name!r} delivers by webhook, so it needs a webhook block",
+                )
+            if (
+                isinstance(webhook, dict)
+                and isinstance(trigger.get("deliveries"), list)
+                and "webhook" not in deliveries
+            ):
+                self.add(
+                    E_TRIGGER,
+                    file,
+                    f"{base}/webhook",
+                    f"trigger {name!r} has a webhook block but deliveries lacks webhook",
+                )
+            scheme = _mapping(_mapping(webhook).get("scheme"))
+            if "timestampField" in scheme and "timestampHeader" in scheme:
+                self.add(
+                    E_TRIGGER,
+                    file,
+                    f"{base}/webhook/scheme/timestampHeader",
+                    "timestampField and timestampHeader are mutually exclusive",
+                )
+            steps = _sequence(_mapping(trigger.get("setup")).get("steps"))
+            self.check_steps(file, f"{base}/setup/steps", steps, auth_inputs, trigger=True)
+            stored = [
+                s
+                for s in steps
+                if isinstance(s, dict)
+                and s.get("type") == "secret"
+                and s.get("store") == "event-edge"
+            ]
+            secret_mode = _mapping(webhook).get("secret")
+            if secret_mode == "generated" and stored:
+                self.add(
+                    E_TRIGGER,
+                    file,
+                    f"{base}/webhook/secret",
+                    f"trigger {name!r} has webhook.secret: generated, so its setup takes no "
+                    f"secret step with store: event-edge (found {len(stored)})",
+                )
+            if secret_mode == "provided":
+                if len(stored) != 1:
+                    self.add(
+                        E_TRIGGER,
+                        file,
+                        f"{base}/webhook/secret",
+                        f"trigger {name!r} has webhook.secret: provided, so its setup needs "
+                        f"exactly one secret step with store: event-edge (found {len(stored)})",
+                    )
+
+    def tasks_loaded(self, ref: str) -> bool:
+        """False when the skill `ref` names has a tasks.yaml that failed to load."""
+        return f"skills/{ref.partition('/')[0]}/tasks.yaml" not in self.broken
+
+    def check_schedule(self, file: str, base: str, name: str, trigger: dict) -> None:
+        schedule = trigger.get("schedule")
+        match = _SCHEDULE.fullmatch(schedule) if isinstance(schedule, str) else None
+        if schedule is None:
+            self.add(
+                E_TRIGGER,
+                file,
+                f"{base}/schedule",
+                f"trigger {name!r} delivers by schedule, so it needs a schedule",
+            )
+        elif match:
+            seconds = int(match.group(1)) * {"s": 1, "m": 60, "h": 3600}[match.group(2)]
+            if seconds < _MIN_SCHEDULE_SECONDS:
+                self.add(
+                    E_TRIGGER,
+                    file,
+                    f"{base}/schedule",
+                    f"schedule {schedule!r} is under {_MIN_SCHEDULE_SECONDS}s",
+                )
+        if "poll" not in trigger:
+            self.add(
+                E_TRIGGER,
+                file,
+                f"{base}/poll",
+                f"trigger {name!r} delivers by schedule, so it needs a poll task",
+            )
 
     def check_non_secret(self) -> None:
         file = self.key_file("credentialTypes")

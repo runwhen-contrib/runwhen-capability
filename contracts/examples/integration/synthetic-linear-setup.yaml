@@ -1,0 +1,43 @@
+# source: synthetic (DESIGN setup-wizard §2.7); an api-key method with setup steps, and a webhook + poll trigger
+platform: linear
+title: Linear
+credentialTypes:
+  linear/api-key:
+    materialize: { env: [LINEAR_API_KEY] }
+authMethods:
+  api-key:
+    title: Personal API key
+    produces: linear/api-key
+    accepts: [k8s-secret, vault, file]
+    native: passthrough
+    setup:
+      steps:
+        - id: create-key
+          type: external-action
+          title: Create an API key in Linear
+          actor: Linear workspace member (admin for webhooks)
+          instructions: In Linear, open Settings, Account, Security and access, Personal API keys and create a key named `runwhen-{{connection.name}}` with Read access.
+          confirm: I created the key
+        - { id: key, type: secret, keys: [{ name: apiKey, title: API key }] }
+        - { id: check, type: verify }
+triggers:
+  issue.changed:
+    title: Issue created, updated or closed
+    deliveries: [webhook, schedule]
+    schedule: 2m
+    poll: linear-base/poll-issues
+    refetch: linear-base/get-issue
+    webhook:
+      secret: provided
+      scheme: { type: hmac-sha256, signatureHeader: Linear-Signature, encoding: hex, timestampField: webhookTimestamp, toleranceSeconds: 60 }
+      recordRef: data.id
+    setup:
+      steps:
+        - id: register-webhook
+          type: external-action
+          title: Register the webhook in Linear and paste its signing secret
+          actor: Linear workspace admin
+          instructions: In Linear, open Settings, API, Webhooks, New webhook. URL `{{trigger.webhook.url}}`; data change events - Issues. Save, then copy the signing secret Linear shows.
+          confirm: I created the webhook
+        - { id: signing-secret, type: secret, keys: [{ name: signingSecret, title: Linear signing secret }], store: event-edge }
+entryPoints: {}

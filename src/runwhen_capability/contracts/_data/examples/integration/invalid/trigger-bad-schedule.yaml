@@ -1,0 +1,3 @@
+# expect: /triggers/issue.changed/schedule '2 minutes' does not match
+platform: linear
+triggers: { issue.changed: { title: T, deliveries: [schedule], schedule: 2 minutes, poll: a/b } }

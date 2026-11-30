@@ -1,0 +1,3 @@
+# expect: /triggers 'Issue Changed' does not match
+platform: linear
+triggers: { Issue Changed: { title: T, deliveries: [schedule], schedule: 2m, poll: a/b } }

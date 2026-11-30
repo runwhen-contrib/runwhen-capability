@@ -173,6 +173,9 @@
             "propertyNames": {
               "pattern": "^[a-z][A-Za-z0-9]*$"
             }
+          },
+          "setup": {
+            "$ref": "#/$defs/setup"
           }
         },
         "required": [
@@ -195,6 +198,17 @@
       },
       "propertyNames": {
         "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+      }
+    },
+    "triggers": {
+      "type": "object",
+      "description": "event types this integration can deliver (webhook and/or scheduled poll), with their setup steps",
+      "additionalProperties": {
+        "$ref": "#/$defs/trigger"
+      },
+      "propertyNames": {
+        "pattern": "^[a-z0-9]+([._-][a-z0-9]+)*$",
+        "maxLength": 64
       }
     },
     "permissions": {
@@ -364,5 +378,557 @@
   "required": [
     "platform"
   ],
-  "additionalProperties": false
+  "additionalProperties": false,
+  "$defs": {
+    "stepWhen": {
+      "type": "object",
+      "description": "show this step only when an earlier choose or secret step's answer matches",
+      "properties": {
+        "step": {
+          "$ref": "https://schemas.runwhen.com/common/v1.json#/$defs/slug"
+        },
+        "equals": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "in": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "minItems": 1,
+          "maxItems": 20,
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "step"
+      ],
+      "oneOf": [
+        {
+          "required": [
+            "equals"
+          ]
+        },
+        {
+          "required": [
+            "in"
+          ]
+        }
+      ],
+      "additionalProperties": false
+    },
+    "setupStep": {
+      "type": "object",
+      "description": "one step of a connection or trigger setup; the checks a schema cannot express (ids, when, templates) are the SDK's",
+      "required": [
+        "id",
+        "type"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "https://schemas.runwhen.com/common/v1.json#/$defs/slug"
+        },
+        "type": {
+          "enum": [
+            "choose",
+            "input",
+            "secret",
+            "external-action",
+            "verify"
+          ]
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "when": {
+          "$ref": "#/$defs/stepWhen"
+        },
+        "options": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 20,
+          "items": {
+            "type": "object",
+            "properties": {
+              "value": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "description": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1024
+              }
+            },
+            "required": [
+              "value",
+              "title"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "optionsFrom": {
+          "enum": [
+            "runner.kubeconfigContexts",
+            "runner.credentials"
+          ]
+        },
+        "inputs": {
+          "type": "array",
+          "items": {
+            "$ref": "https://schemas.runwhen.com/common/v1.json#/$defs/camelName"
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "keys": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 10,
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "pattern": "^[a-z][A-Za-z0-9]*$",
+                "maxLength": 64
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "description": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1024
+              }
+            },
+            "required": [
+              "name",
+              "title"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "content": {
+          "$ref": "https://schemas.runwhen.com/common/v1.json#/$defs/slug"
+        },
+        "store": {
+          "const": "event-edge",
+          "description": "trigger setup only: write to the event edge's verify store, not to the runner"
+        },
+        "actor": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "instructions": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8192
+        },
+        "commands": {
+          "type": "array",
+          "maxItems": 10,
+          "items": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "template": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2048
+              }
+            },
+            "required": [
+              "title",
+              "template"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "confirm": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "choose"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "required": [
+              "title"
+            ],
+            "properties": {
+              "inputs": false,
+              "keys": false,
+              "content": false,
+              "store": false,
+              "actor": false,
+              "instructions": false,
+              "commands": false,
+              "confirm": false
+            },
+            "oneOf": [
+              {
+                "required": [
+                  "options"
+                ]
+              },
+              {
+                "required": [
+                  "optionsFrom"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "input"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "required": [
+              "inputs"
+            ],
+            "properties": {
+              "options": false,
+              "optionsFrom": false,
+              "keys": false,
+              "content": false,
+              "store": false,
+              "actor": false,
+              "instructions": false,
+              "commands": false,
+              "confirm": false
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "secret"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "options": false,
+              "optionsFrom": false,
+              "inputs": false,
+              "actor": false,
+              "instructions": false,
+              "commands": false,
+              "confirm": false
+            },
+            "oneOf": [
+              {
+                "required": [
+                  "keys"
+                ]
+              },
+              {
+                "required": [
+                  "content"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "external-action"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "required": [
+              "title",
+              "actor",
+              "instructions",
+              "confirm"
+            ],
+            "properties": {
+              "options": false,
+              "optionsFrom": false,
+              "inputs": false,
+              "keys": false,
+              "content": false,
+              "store": false
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "verify"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "options": false,
+              "optionsFrom": false,
+              "inputs": false,
+              "keys": false,
+              "content": false,
+              "store": false,
+              "actor": false,
+              "instructions": false,
+              "commands": false,
+              "confirm": false
+            }
+          }
+        }
+      ],
+      "additionalProperties": false
+    },
+    "setup": {
+      "type": "object",
+      "properties": {
+        "steps": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 20,
+          "items": {
+            "$ref": "#/$defs/setupStep"
+          }
+        }
+      },
+      "required": [
+        "steps"
+      ],
+      "additionalProperties": false
+    },
+    "headerName": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9-]+$",
+      "maxLength": 128
+    },
+    "bodyPath": {
+      "type": "string",
+      "pattern": "^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*$",
+      "maxLength": 128
+    },
+    "trigger": {
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "deliveries": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "webhook",
+              "schedule"
+            ]
+          },
+          "minItems": 1,
+          "maxItems": 2,
+          "uniqueItems": true
+        },
+        "schedule": {
+          "type": "string",
+          "pattern": "^[1-9][0-9]*(s|m|h)$",
+          "description": "poll interval, at least 60s (the SDK checks the floor)"
+        },
+        "poll": {
+          "$ref": "https://schemas.runwhen.com/common/v1.json#/$defs/taskRef"
+        },
+        "refetch": {
+          "$ref": "https://schemas.runwhen.com/common/v1.json#/$defs/taskRef"
+        },
+        "webhook": {
+          "type": "object",
+          "properties": {
+            "secret": {
+              "enum": [
+                "generated",
+                "provided"
+              ]
+            },
+            "scheme": {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "enum": [
+                    "hmac-sha256",
+                    "bearer"
+                  ]
+                },
+                "signatureHeader": {
+                  "$ref": "#/$defs/headerName"
+                },
+                "encoding": {
+                  "enum": [
+                    "hex",
+                    "base64"
+                  ]
+                },
+                "prefix": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                },
+                "timestampField": {
+                  "$ref": "#/$defs/bodyPath"
+                },
+                "timestampHeader": {
+                  "$ref": "#/$defs/headerName"
+                },
+                "toleranceSeconds": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 3600
+                }
+              },
+              "required": [
+                "type"
+              ],
+              "allOf": [
+                {
+                  "if": {
+                    "properties": {
+                      "type": {
+                        "const": "hmac-sha256"
+                      }
+                    },
+                    "required": [
+                      "type"
+                    ]
+                  },
+                  "then": {
+                    "required": [
+                      "signatureHeader"
+                    ]
+                  }
+                },
+                {
+                  "if": {
+                    "properties": {
+                      "type": {
+                        "const": "bearer"
+                      }
+                    },
+                    "required": [
+                      "type"
+                    ]
+                  },
+                  "then": {
+                    "properties": {
+                      "encoding": false,
+                      "prefix": false,
+                      "timestampField": false,
+                      "timestampHeader": false,
+                      "toleranceSeconds": false
+                    }
+                  }
+                }
+              ],
+              "additionalProperties": false
+            },
+            "eventIdHeader": {
+              "$ref": "#/$defs/headerName"
+            },
+            "eventTypeHeader": {
+              "$ref": "#/$defs/headerName"
+            },
+            "recordRef": {
+              "$ref": "#/$defs/bodyPath"
+            }
+          },
+          "required": [
+            "secret",
+            "scheme"
+          ],
+          "additionalProperties": false
+        },
+        "setup": {
+          "type": "object",
+          "properties": {
+            "steps": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 20,
+              "items": {
+                "$ref": "#/$defs/setupStep",
+                "properties": {
+                  "type": {
+                    "enum": [
+                      "external-action",
+                      "secret"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "required": [
+            "steps"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "title",
+        "deliveries"
+      ],
+      "additionalProperties": false
+    }
+  }
 }
