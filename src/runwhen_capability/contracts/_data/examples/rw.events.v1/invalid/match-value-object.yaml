@@ -1,0 +1,5 @@
+# expect: /0/match/group is not valid under any of the given schemas
+- subject: { type: incident, key: abc }
+  kind: created
+  version: "1"
+  match: { group: { name: DB-Ops } }

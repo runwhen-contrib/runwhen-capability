@@ -30,7 +30,7 @@ bytes for the same version is rejected with `E_VERSION_CONFLICT`; the first arch
 - Files are taken from **git's tree object for the tagged commit** (`git ls-tree -r`), never from a
   working copy: untracked and ignored files can never leak in.
 - There is **no wrapper directory**: `plugin.yaml` is at the archive root, next to `integration/`,
-  `skills/`, `rules/`, `knowledge/`, `runtimes/`-free (runtimes are images, D34).
+  `skills/`, `agents/`, `rules/`, `knowledge/`, `runtimes/`-free (runtimes are images, D34).
 - **Excluded**: at the archive root, `tests/` (recorded fixtures are CI evidence and can be
   large; no consumer of the archive needs them), `runwhen.lock` and `.runwhen/` (the author's pinned
   dependencies and editor schemas written by `rwtask pull`, AUT-1; contracts-v3 addendum); and in
@@ -87,6 +87,10 @@ skills/<skill>/                 folder name = skill name
   tasks.yaml                    only if the skill runs tasks
   scripts/**  lib/**  schemas/**  references/**  assets/**
   tests/**                      authoring only, not packaged (section 2)
+agents/<name>/                  an agent template (D149); name is a slug, at most 63 characters
+  agent.md                      agent-frontmatter.schema.json after `{{params.*}}` is substituted; body = instructions
+  subscriptions.yaml            agent-subscriptions.schema.json after the same substitution
+  params.yaml                   agent-template-params.schema.json
 rules/<name>.md                 rule-frontmatter.schema.json; file name = name
 knowledge/<name>.md             knowledge-frontmatter.schema.json; file name = name
 ```

@@ -1,0 +1,11 @@
+# source: synthetic (agent-package INTERFACE 3); a poll task's events: one created, one updated by this platform's own write
+- subject: { type: incident, key: 9d385017c611228701d22104cc95c371, external_id: INC0088, title: Database connections exhausted, state: In Progress }
+  kind: created
+  version: "2026-12-01 09:14:02"
+  match: { assignment_group: DB-Ops, priority: 1, tags: [prod, database] }
+  payload: { number: INC0088, short_description: Database connections exhausted }
+- subject: { type: incident, key: 9d385017c611228701d22104cc95c371, state: Resolved }
+  kind: updated
+  self: true
+  version: "2026-12-01 09:31:40"
+  match: { assignment_group: DB-Ops }

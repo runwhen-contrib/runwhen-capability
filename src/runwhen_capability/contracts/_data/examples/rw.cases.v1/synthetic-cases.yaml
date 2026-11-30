@@ -1,0 +1,9 @@
+# source: synthetic (agent-package D150); an eval-source task emitting two cases with optional fields
+cases:
+  - subject: { title: Pod restarts after OOM, external_id: eval-001 }
+    message: The checkout pod restarted three times in ten minutes with exit code 137.
+    context: { namespace: checkout }
+    reference: https://example.com/runs/42
+    tags: [kubernetes, oom]
+  - subject: { title: Ingress returns 502 }
+    message: Users report 502 responses from the public ingress.

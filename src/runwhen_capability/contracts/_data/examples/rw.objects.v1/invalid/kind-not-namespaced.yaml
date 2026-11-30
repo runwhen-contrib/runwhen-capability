@@ -1,0 +1,4 @@
+# expect: /0/kind 'comment' does not match
+- kind: comment
+  id: "1"
+  action: created

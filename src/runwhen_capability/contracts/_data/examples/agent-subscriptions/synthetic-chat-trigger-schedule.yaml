@@ -1,0 +1,13 @@
+# source: synthetic (agent-package INTERFACE 1.2); one subscription of each kind
+- chat: { users: [oncall@example.com], groups: [sre] }
+  mode: workspace.chat
+- trigger: servicenow-prod/incident.changed
+  match: { assignment_group: [DB-Ops, Platform], priority: 1 }
+  filter: "servicenow:servicenow-base/should-handle"
+  mode: workspace.unattended
+  session: continuous
+  prompt: "Incident {{subject.external_id}}: {{subject.title}}"
+  enabled: true
+- schedule: 15m
+  prompt: Review open incidents older than a day.
+  mode: workspace.unattended

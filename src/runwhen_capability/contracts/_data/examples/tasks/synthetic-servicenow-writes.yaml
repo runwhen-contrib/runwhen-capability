@@ -1,0 +1,17 @@
+# source: synthetic (agent-package INTERFACE 5, D147); a write task declaring the objects it creates and returning them
+apiVersion: runwhen.com/tasks/v1
+tasks:
+  - name: add-work-note
+    title: Add a work note
+    description: Adds a work note to an incident and reports the note as an object.
+    script: scripts/add_work_note.py
+    readOnly: false
+    effects: [Adds a work note to the incident]
+    destructive: false
+    creates: [servicenow/comment]
+    actsOn: [servicenow/incident]
+    inputs:
+      incident: { type: string }
+      note: { type: string }
+    outputs:
+      objects: { kind: rw.objects.v1 }

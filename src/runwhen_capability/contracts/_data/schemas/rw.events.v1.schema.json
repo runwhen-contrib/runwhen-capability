@@ -1,0 +1,96 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.runwhen.com/rw.events.v1/v1.json",
+  "title": "Events",
+  "description": "Output kind of a trigger's poll, refetch and parse tasks (D144): the event envelopes, at most 500 per run. The platform reads only the envelope; the agent receives `payload`.",
+  "type": "array",
+  "maxItems": 500,
+  "items": {
+    "type": "object",
+    "properties": {
+      "subject": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "$ref": "https://schemas.runwhen.com/common/v1.json#/$defs/slug"
+          },
+          "key": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "external_id": {
+            "type": "string",
+            "maxLength": 255
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "state": {
+            "type": "string",
+            "maxLength": 128
+          }
+        },
+        "required": [
+          "type",
+          "key"
+        ],
+        "additionalProperties": false
+      },
+      "kind": {
+        "enum": [
+          "created",
+          "updated",
+          "deleted",
+          "closed"
+        ]
+      },
+      "self": {
+        "type": "boolean",
+        "default": false,
+        "description": "the event is the result of this platform's own write"
+      },
+      "version": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 128,
+        "description": "a monotonic string per subject"
+      },
+      "match": {
+        "type": "object",
+        "maxProperties": 50,
+        "additionalProperties": {
+          "oneOf": [
+            {
+              "type": [
+                "string",
+                "number",
+                "boolean"
+              ]
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": [
+                  "string",
+                  "number",
+                  "boolean"
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "payload": {
+        "type": "object"
+      }
+    },
+    "required": [
+      "subject",
+      "kind",
+      "version"
+    ],
+    "additionalProperties": false
+  }
+}

@@ -1,0 +1,74 @@
+# The webhook integration (D143, D149): any system that can POST JSON becomes an event source.
+# Built into the platform, not shipped by any plugin; a connection that uses it pins
+# `webhook@1.0.0`. The connection's inputs say where in the body the event's fields are
+# (`fieldPaths`), so no plugin and no parse task is needed.
+apiVersion: runwhen.com/integration/v1
+platform: webhook
+title: Webhook
+description: Receive JSON events from any system that can POST to a URL, signed with a secret the platform generates.
+credentialTypes:
+  webhook/secret:
+    title: Webhook signing secret
+    description: "The HMAC key of the connection's webhook URL. The platform generates it when the connection is created; it is shown once and never read back."
+    materialize: { env: [RW_WEBHOOK_SECRET] }
+authMethods:
+  generated:
+    title: Platform-generated secret
+    description: "The platform mints the signing secret; the reference only says where the platform keeps it."
+    produces: webhook/secret
+    accepts: [k8s-secret, vault, file]
+    native: passthrough
+    inputs:
+      subjectType:
+        type: string
+        default: event
+        description: The kind of thing an event is about (event, alert, deploy, ...), as the agent's subject type.
+        pattern: "^[a-z0-9]+(-[a-z0-9]+)*$"
+      subjectKeyPath:
+        type: string
+        description: Dotted path in the body to the value that identifies the subject (an alert id, a ticket number). Events with the same key are about the same subject.
+        pattern: "^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*$"
+      externalIdPath:
+        type: string
+        required: false
+        description: Dotted path to the id a person would recognise (INC0088).
+        pattern: "^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*$"
+      titlePath:
+        type: string
+        required: false
+        description: Dotted path to a short title.
+        pattern: "^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*$"
+      statePath:
+        type: string
+        required: false
+        description: Dotted path to the subject's state (open, resolved).
+        pattern: "^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*$"
+      kindPath:
+        type: string
+        required: false
+        description: Dotted path to what happened (created, updated, closed); without it every delivery is an update.
+        pattern: "^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*$"
+      versionPath:
+        type: string
+        required: false
+        description: Dotted path to a value that grows with each change (a timestamp, a revision); without it the delivery id is the version.
+        pattern: "^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*$"
+triggers:
+  webhook:
+    title: Event received
+    description: "A JSON body was POSTed to the connection's webhook URL."
+    deliveries: [webhook]
+    subject: { type: event }
+    webhook:
+      secret: generated
+      scheme: { type: hmac-sha256, signatureHeader: X-RW-Signature, prefix: "sha256=", encoding: hex }
+      eventIdHeader: X-RW-Event-Id
+      eventTypeHeader: X-RW-Event-Type
+    fieldPaths:
+      subjectKey: "{{inputs.subjectKeyPath}}"
+      externalId: "{{inputs.externalIdPath}}"
+      title: "{{inputs.titlePath}}"
+      state: "{{inputs.statePath}}"
+      kind: "{{inputs.kindPath}}"
+      version: "{{inputs.versionPath}}"
+entryPoints: {}                                    # no discovery, no permission check, no tasks

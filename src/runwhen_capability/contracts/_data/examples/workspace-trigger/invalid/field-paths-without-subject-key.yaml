@@ -1,0 +1,5 @@
+# expect: /field_paths 'subject_key' is a required property
+connection: pagerduty-prod
+delivery: webhook
+field_paths: { title: incident.title }
+subject: { type: alert }

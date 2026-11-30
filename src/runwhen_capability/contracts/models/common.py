@@ -311,3 +311,30 @@ class RootIdentity(BaseModel):
         extra="forbid",
     )
     canonicalKey: CanonicalKey
+
+
+class ObjectKind(RootModel[str]):
+    root: str = Field(
+        ...,
+        description="<integration>/<object type>, e.g. servicenow/comment, github/pull_request (D147)",
+        max_length=128,
+        pattern="^[a-z0-9-]+/[a-z0-9_.-]+$",
+    )
+
+
+class ModelChoice(RootModel[str]):
+    root: str = Field(
+        ...,
+        description="a model id, or one of the tiers fast | standard | deep",
+        max_length=128,
+        min_length=1,
+    )
+
+
+class AgentTaskRef(RootModel[str]):
+    root: str = Field(
+        ...,
+        description="<plugin>:<skill>/<task> or workspace:<skill>/<task>",
+        max_length=255,
+        pattern="^(workspace|[a-z0-9]+(-[a-z0-9]+)*):[a-z0-9-]+/[a-z0-9_-]+$",
+    )

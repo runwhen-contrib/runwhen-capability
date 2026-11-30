@@ -1,0 +1,4 @@
+# expect: /cases/0/subject 'owner' was unexpected
+cases:
+  - subject: { title: Pod restarted, owner: db-ops }
+    message: Pod restarted.

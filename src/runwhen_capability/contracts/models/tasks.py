@@ -75,6 +75,10 @@ class Outputs10(BaseModel):
 class Kind(Enum):
     rw_discovery_summary_v1 = "rw.discovery.summary.v1"
     rw_access_v1 = "rw.access.v1"
+    rw_events_v1 = "rw.events.v1"
+    rw_filter_v1 = "rw.filter.v1"
+    rw_objects_v1 = "rw.objects.v1"
+    rw_cases_v1 = "rw.cases.v1"
 
 
 class Outputs11(BaseModel):
@@ -108,6 +112,16 @@ class Task(BaseModel):
     outputs: (
         dict[constr(pattern=r"^[a-z][A-Za-z0-9]*$"), Outputs | Outputs10 | Outputs11] | None
     ) = None
+    creates: list[common.ObjectKind] | None = Field(
+        None,
+        description="object kinds this write task creates; only with `readOnly: false`. It should declare an output `objects` of kind rw.objects.v1 (D147).",
+        min_length=1,
+    )
+    actsOn: list[common.ObjectKind] | None = Field(
+        None,
+        description="object kinds this task changes or reads from the ledger (D147)",
+        min_length=1,
+    )
 
 
 class Credentials51(BaseModel):

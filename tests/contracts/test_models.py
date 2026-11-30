@@ -32,6 +32,27 @@ ROUND_TRIP_KNOWN: dict[str, str] = {}
 # Invalid fixtures the model accepts although the schema rejects them: fixture
 # -> the keyword datamodel-code-generator does not turn into a model constraint.
 MODEL_LOOSER_THAN_SCHEMA: dict[str, str] = {
+    "agent-template-params/invalid/no-connection.yaml": (
+        "`contains` / `minContains` on the params array (exactly one connection param)"
+    ),
+    "agent-template-params/invalid/two-connections.yaml": (
+        "`contains` / `maxContains` on the params array (exactly one connection param)"
+    ),
+    "agent-template-params/invalid/plugin-on-a-string.yaml": (
+        "param `if/then/else` on `type` (`plugin` only for a connection param)"
+    ),
+    "agent-template-params/invalid/values-and-values-from.yaml": (
+        "param `not: {required: [values, values_from]}`"
+    ),
+    "rw.filter.v1/invalid/skip-without-reason.yaml": (
+        "`if decision == skip then required: [reason]`"
+    ),
+    "workspace-trigger/invalid/schedule-without-poll-task.yaml": (
+        "`if delivery == schedule then required: [schedule, poll_task]`"
+    ),
+    "workspace-trigger/invalid/webhook-without-parse.yaml": (
+        "`if delivery == webhook then anyOf required parse_task | field_paths`"
+    ),
     "auth-plan/invalid/non-secret-with-file.yaml": (
         "materialize `dependentSchemas` (nonSecret needs env; a file excludes env and nonSecret)"
     ),

@@ -320,7 +320,11 @@
                     "kind": {
                       "enum": [
                         "rw.discovery.summary.v1",
-                        "rw.access.v1"
+                        "rw.access.v1",
+                        "rw.events.v1",
+                        "rw.filter.v1",
+                        "rw.objects.v1",
+                        "rw.cases.v1"
                       ]
                     },
                     "description": {
@@ -351,6 +355,24 @@
           },
           "hash": {
             "$ref": "https://schemas.runwhen.com/common/v1.json#/$defs/sha256"
+          },
+          "creates": {
+            "type": "array",
+            "items": {
+              "$ref": "https://schemas.runwhen.com/common/v1.json#/$defs/objectKind"
+            },
+            "minItems": 1,
+            "uniqueItems": true,
+            "description": "object kinds this write task creates; only with `readOnly: false`. It should declare an output `objects` of kind rw.objects.v1 (D147)."
+          },
+          "actsOn": {
+            "type": "array",
+            "items": {
+              "$ref": "https://schemas.runwhen.com/common/v1.json#/$defs/objectKind"
+            },
+            "minItems": 1,
+            "uniqueItems": true,
+            "description": "object kinds this task changes or reads from the ledger (D147)"
           }
         },
         "required": [
@@ -446,6 +468,46 @@
           "description",
           "body",
           "sha256"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "agents": {
+      "type": "object",
+      "description": "The plugin's agent templates (D149), by name: the three files of agents/<name>/ as authored, and params.yaml parsed.",
+      "propertyNames": {
+        "$ref": "https://schemas.runwhen.com/common/v1.json#/$defs/slug"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "files": {
+            "type": "object",
+            "properties": {
+              "agent.md": {
+                "type": "string"
+              },
+              "subscriptions.yaml": {
+                "type": "string"
+              },
+              "params.yaml": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "agent.md",
+              "subscriptions.yaml",
+              "params.yaml"
+            ],
+            "additionalProperties": false
+          },
+          "params": {
+            "$ref": "https://schemas.runwhen.com/agent-template-params/v1.json"
+          }
+        },
+        "required": [
+          "files",
+          "params"
         ],
         "additionalProperties": false
       }
@@ -665,7 +727,11 @@
                   "kind": {
                     "enum": [
                       "rw.discovery.summary.v1",
-                      "rw.access.v1"
+                      "rw.access.v1",
+                      "rw.events.v1",
+                      "rw.filter.v1",
+                      "rw.objects.v1",
+                      "rw.cases.v1"
                     ]
                   },
                   "description": {
@@ -696,6 +762,24 @@
         },
         "hash": {
           "$ref": "https://schemas.runwhen.com/common/v1.json#/$defs/sha256"
+        },
+        "creates": {
+          "type": "array",
+          "items": {
+            "$ref": "https://schemas.runwhen.com/common/v1.json#/$defs/objectKind"
+          },
+          "minItems": 1,
+          "uniqueItems": true,
+          "description": "object kinds this write task creates; only with `readOnly: false`. It should declare an output `objects` of kind rw.objects.v1 (D147)."
+        },
+        "actsOn": {
+          "type": "array",
+          "items": {
+            "$ref": "https://schemas.runwhen.com/common/v1.json#/$defs/objectKind"
+          },
+          "minItems": 1,
+          "uniqueItems": true,
+          "description": "object kinds this task changes or reads from the ledger (D147)"
         }
       },
       "required": [
@@ -778,7 +862,11 @@
             "kind": {
               "enum": [
                 "rw.discovery.summary.v1",
-                "rw.access.v1"
+                "rw.access.v1",
+                "rw.events.v1",
+                "rw.filter.v1",
+                "rw.objects.v1",
+                "rw.cases.v1"
               ]
             },
             "description": {

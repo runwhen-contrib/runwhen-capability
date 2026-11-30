@@ -82,3 +82,64 @@ def platform_ops_entries() -> list[TreeEntry]:
                 if schema.startswith("./"):
                     entries.append(TreeEntry(f"skills/{skill}/{schema[2:]}", b"{}"))
     return entries
+
+
+EVENT_TASKS = """\
+  - name: poll
+    title: Poll events
+    description: Lists the objects changed after the cursor, as event envelopes.
+    script: scripts/poll.py
+    readOnly: true
+    inputs:
+      cursor: { type: string, required: false }
+    outputs:
+      events: { kind: rw.events.v1 }
+      nextCursor: { schema: string }
+  - name: refetch
+    title: Refetch an object
+    description: Reads one object and returns it as an event envelope.
+    script: scripts/refetch.py
+    readOnly: true
+    inputs:
+      key: { type: string }
+    outputs:
+      events: { kind: rw.events.v1 }
+  - name: parse
+    title: Parse a webhook delivery
+    description: Turns a webhook body into event envelopes.
+    script: scripts/parse.py
+    readOnly: true
+    inputs:
+      body: { type: object, schema: { type: object } }
+      headers: { type: object, schema: { type: object } }
+    outputs:
+      events: { kind: rw.events.v1 }
+  - name: should-handle
+    title: Filter an event
+    description: Accepts or skips an event for an agent.
+    script: scripts/should_handle.py
+    readOnly: true
+    outputs:
+      decision: { kind: rw.filter.v1 }
+  - name: add-note
+    title: Add a note
+    description: Adds a note to an object.
+    script: scripts/add_note.py
+    readOnly: false
+    effects: [Adds a note]
+    destructive: false
+    creates: [kubernetes/note]
+    actsOn: [kubernetes/pod]
+    outputs:
+      objects: { kind: rw.objects.v1 }
+"""
+
+
+def with_event_tasks(entries: list[TreeEntry]) -> list[TreeEntry]:
+    """kube-mini plus tasks k8s-base/{poll,refetch,parse,should-handle,add-note}: the trigger
+    tasks that return rw.events.v1, a rw.filter.v1 filter and a write task with `objects`."""
+    path = "skills/k8s-base/tasks.yaml"
+    entries = put(entries, path, data_of(entries, path).rstrip("\n") + "\n" + EVENT_TASKS)
+    for script in ("poll", "refetch", "parse", "should_handle", "add_note"):
+        entries = put(entries, f"skills/k8s-base/scripts/{script}.py", "def main(ctx):\n    pass\n")
+    return entries

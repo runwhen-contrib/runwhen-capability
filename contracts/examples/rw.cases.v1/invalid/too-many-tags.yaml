@@ -1,0 +1,5 @@
+# expect: /cases/0/tags is too long
+cases:
+  - subject: { title: Pod restarted }
+    message: Pod restarted.
+    tags: [a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p, q, r, s, t, u]

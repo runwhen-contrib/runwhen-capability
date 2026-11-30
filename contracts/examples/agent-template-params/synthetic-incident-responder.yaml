@@ -1,0 +1,9 @@
+# source: synthetic (D149); params of a plugin agent template: the connection slot, a list filled from a task, a static choice
+params:
+  - { name: connection, title: ServiceNow connection, type: connection }
+  - { name: groups, title: Assignment groups, type: list, values_from: servicenow-base/list-groups }
+  - { name: priority, title: Highest priority to handle, type: string, values: ["1", "2", "3"], default: "2", required: false }
+  - { name: notify, title: Page on-call, type: bool, default: false }
+approvals:
+  - { task: servicenow-base/add-work-note, policy: auto }
+  - { task: servicenow-base/close-incident, policy: approval }

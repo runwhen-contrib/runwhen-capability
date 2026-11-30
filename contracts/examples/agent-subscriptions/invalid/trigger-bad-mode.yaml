@@ -1,0 +1,3 @@
+# expect: /0 is not valid under any of the given schemas
+- trigger: servicenow-prod/incident.changed
+  mode: workspace.chat

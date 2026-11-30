@@ -1,0 +1,4 @@
+# expect: /cases/0/subject/title '' should be non-empty
+cases:
+  - subject: { title: "" }
+    message: Pod restarted.

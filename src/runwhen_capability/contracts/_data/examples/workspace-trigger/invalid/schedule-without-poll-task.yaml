@@ -1,0 +1,5 @@
+# expect: "" 'poll_task' is a required property
+connection: servicenow-prod
+delivery: schedule
+schedule: 2m
+subject: { type: incident }

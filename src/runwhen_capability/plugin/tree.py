@@ -59,6 +59,8 @@ _ROOT_FILES = frozenset({"plugin.yaml", "README.md", "LICENSE", "CHANGELOG.md", 
 _SKILL_FILES = frozenset({"SKILL.md", "tasks.yaml"})
 _SKILL_DIRS = frozenset({"scripts", "lib", "schemas", "references", "assets", "tests"})
 _INTEGRATION_DIRS = frozenset({"schemas", "auth"})
+# agents/<name>/: a plugin's agent template (D149). The name is checked by the validator.
+AGENT_FILES = ("agent.md", "subscriptions.yaml", "params.yaml")
 _SKILL_DIR_REL = re.compile(r"skills/[^/]+/")
 
 
@@ -76,11 +78,21 @@ class SkillTree:
 
 
 @dataclass(frozen=True)
+class AgentTemplateTree:
+    """One `agents/<name>/` directory: the raw text of each file present, keyed by file name.
+    Not parsed at load time: `agent.md` and `subscriptions.yaml` hold `{{params.*}}` templates
+    that are not YAML until the parameters are filled in (the validator substitutes first)."""
+
+    name: str
+    files: dict[str, bytes] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
 class PluginTree:
     """A loaded plugin tree. `integration` is the merge of the integration files'
     top-level keys, `integration_sources` says which file each key came from.
-    `rules` and `knowledge` map the file stem to (frontmatter, body). `files`
-    holds every retained file by its tree-relative path."""
+    `rules` and `knowledge` map the file stem to (frontmatter, body); `agents` maps a
+    template name to its files. `files` holds every retained file by its tree-relative path."""
 
     plugin: dict | None = None
     integration: dict | None = None
@@ -88,6 +100,7 @@ class PluginTree:
     skills: dict[str, SkillTree] = field(default_factory=dict)
     rules: dict[str, tuple[dict, str]] = field(default_factory=dict)
     knowledge: dict[str, tuple[dict, str]] = field(default_factory=dict)
+    agents: dict[str, AgentTemplateTree] = field(default_factory=dict)
     files: dict[str, bytes] = field(default_factory=dict)
     executable: frozenset[str] = frozenset()
     diagnostics: list[Diagnostic] = field(default_factory=list)
@@ -111,6 +124,8 @@ def layout_allows(path: str) -> bool:
         if len(parts) == 3:
             return parts[2] in _SKILL_FILES
         return len(parts) > 3 and parts[2] in _SKILL_DIRS
+    if head == "agents":
+        return len(parts) == 3 and parts[2] in AGENT_FILES
     if head in ("rules", "knowledge"):
         return len(parts) == 2 and parts[1].endswith(".md") and len(parts[1]) > 3
     return False
@@ -242,6 +257,12 @@ def load_entries(entries: Iterable[TreeEntry]) -> PluginTree:
 
     rules = _load_collection("rules", files, diags)
     knowledge = _load_collection("knowledge", files, diags)
+    agent_files: dict[str, dict[str, bytes]] = {}
+    for path, data in files.items():
+        parts = path.split("/")
+        if parts[0] == "agents":
+            agent_files.setdefault(parts[1], {})[parts[2]] = data
+    agents = {name: AgentTemplateTree(name, agent_files[name]) for name in sorted(agent_files)}
 
     return PluginTree(
         plugin=plugin,
@@ -250,6 +271,7 @@ def load_entries(entries: Iterable[TreeEntry]) -> PluginTree:
         skills=skills,
         rules=rules,
         knowledge=knowledge,
+        agents=agents,
         files=files,
         executable=frozenset(executable),
         diagnostics=diags,
@@ -356,6 +378,7 @@ def _with_leading(tree: PluginTree, diags: list[Diagnostic]) -> PluginTree:
         skills=tree.skills,
         rules=tree.rules,
         knowledge=tree.knowledge,
+        agents=tree.agents,
         files=tree.files,
         executable=tree.executable,
         diagnostics=diags + tree.diagnostics,

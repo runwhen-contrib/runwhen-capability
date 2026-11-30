@@ -1,0 +1,11 @@
+# source: synthetic (agent-package INTERFACE 1.3); a webhook custom trigger with no parse task
+connection: pagerduty-prod
+delivery: webhook
+field_paths:
+  subject_key: incident.id
+  external_id: incident.number
+  title: incident.title
+  state: incident.status
+  version: incident.updated_at
+  match: { service: incident.service.id }
+subject: { type: alert }
