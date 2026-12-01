@@ -1697,6 +1697,25 @@ class _Validator:
             for i, ref in enumerate(_sequence(frontmatter.get(key))):
                 self.check_task_ref(E_AGENT_TEMPLATE_REF, file, _pointer(key, i), ref)
 
+    def event_names(self) -> set[str]:
+        """The names of the v2 layout's events: `name` in each `events/<n>/event.yaml`, or the
+        name in its `legacy:` block."""
+        names: set[str] = set()
+        for unit in self.tree.units.values():
+            data = unit.files.get("event.yaml") if unit.kind == "event" else None
+            if data is None:
+                continue
+            try:
+                doc = _mapping(load_yaml(data.decode("utf-8")))
+            except (yaml.YAMLError, ValueError, RecursionError, UnicodeDecodeError):
+                continue
+            legacy = _mapping(doc.get("legacy"))
+            for value in (doc.get("name"), legacy.get("name"), legacy.get("trigger")):
+                if isinstance(value, str):
+                    names.add(value)
+                    break
+        return names
+
     def check_agent_subscriptions(
         self, file: str, data: bytes, declared: dict[str, str] | None
     ) -> None:
@@ -1706,8 +1725,20 @@ class _Validator:
         except (yaml.YAMLError, ValueError, RecursionError) as exc:
             self.add(E_YAML, file, None, f"not valid YAML 1.2: {exc}")
             return
+        # `event:` is the v2 key of a subscription's event; the schema still says `trigger:`
+        doc = (
+            [
+                {("trigger" if k == "event" and "trigger" not in i else k): v for k, v in i.items()}
+                if isinstance(i, dict)
+                else i
+                for i in _sequence(doc)
+            ]
+            if isinstance(doc, list)
+            else doc
+        )
         self.schema("agent-subscriptions", doc, file)
-        triggers = _mapping(self.integration.get("triggers")) if self.integration else {}
+        triggers = set(_mapping(self.integration.get("triggers")) if self.integration else {})
+        triggers |= self.event_names()
         for i, item in enumerate(_sequence(doc)):
             item = _mapping(item)
             flt = item.get("filter")

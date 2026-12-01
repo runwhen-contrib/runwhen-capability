@@ -605,3 +605,32 @@ def test_an_extending_plugin_gets_no_synthesised_root(events):
     integration = {"types": {"widget": {"parent": "base/thing", "plural": "widgets"}}}
     _synthesise_root(integration, "demo", {"extends": {"base": "^1"}})
     assert list(integration["types"]) == ["widget"]
+
+
+# -- agent template subscriptions name the events/ folders' events ---------------------------
+
+
+def _with_subscription(key: str, name: str):
+    return put(
+        v2_entries(),
+        "templates/agents/helper/subscriptions.yaml",
+        f"- {key}: '{{{{params.connection}}}}/{name}'\n  prompt: go\n",
+    )
+
+
+@pytest.mark.parametrize("key", ["trigger", "event"])
+def test_a_template_subscribes_to_an_event_folders_event(events, key):
+    assert errors(_with_subscription(key, "widget.changed")) == []
+
+
+def test_a_template_subscribing_to_no_event_is_an_error(events):
+    assert "E_AGENT_TEMPLATE_TRIGGER" in codes(_with_subscription("event", "nope.changed"))
+
+
+def test_a_legacy_event_yaml_counts_by_its_name(events):
+    entries = put(
+        _with_subscription("trigger", "legacy.thing"),
+        "events/widget-changed/event.yaml",
+        "apiVersion: runwhen.com/event/v1\nconnector: demo\nlegacy: { name: legacy.thing }\n",
+    )
+    assert "E_AGENT_TEMPLATE_TRIGGER" not in codes(entries)
