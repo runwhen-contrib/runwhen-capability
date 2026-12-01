@@ -634,3 +634,31 @@ def test_a_legacy_event_yaml_counts_by_its_name(events):
         "apiVersion: runwhen.com/event/v1\nconnector: demo\nlegacy: { name: legacy.thing }\n",
     )
     assert "E_AGENT_TEMPLATE_TRIGGER" not in codes(entries)
+
+
+# -- auth scripts: connectors/<n>/auth, named by plugin-root path (D158) ---------------------
+
+
+def _with_script(ref: str, *, file: str | None = "connectors/demo/auth/token.py"):
+    entries = edit(
+        v2_entries(),
+        "connectors/demo/connector.yaml",
+        "    native: passthrough\n",
+        f"    script: {ref}\n",
+    )
+    return put(entries, file, "print(1)\n") if file else entries
+
+
+def test_an_auth_script_compiles_to_its_plugin_root_path(events):
+    entries = _with_script("auth/token.py")
+    assert errors(entries) == []
+    tree = load_dir_entries(entries)
+    assert tree.integration["authMethods"]["token"]["script"] == "connectors/demo/auth/token.py"
+
+
+def test_an_auth_script_must_exist_in_the_connectors_auth_folder(events):
+    assert codes(_with_script("auth/token.py", file=None)) == ["E_AUTH_SCRIPT_MISSING"]
+    # a file of the connector, but not in auth/
+    entries = _with_script("scripts/token.py", file="connectors/demo/scripts/token.py")
+    assert codes(entries) == ["E_AUTH_SCRIPT_MISSING"]
+    assert codes(_with_script("../other/auth/x.py", file=None)) == ["E_AUTH_SCRIPT_MISSING"]

@@ -136,7 +136,9 @@ echo "project: acme-prod" > "$RW_AUTH_OUT_FILE"
 }
 
 
-def integration_files(extra: dict[str, str] | None = None) -> list[TreeEntry]:
+def integration_files(
+    extra: dict[str, str] | None = None, root: dict[str, str] | None = None
+) -> list[TreeEntry]:
     files = {
         "plugin.yaml": (
             "apiVersion: runwhen.com/plugin/v1\nname: authint\nversion: 0.1.0\n"
@@ -144,12 +146,15 @@ def integration_files(extra: dict[str, str] | None = None) -> list[TreeEntry]:
         ),
         **{f"integration/{path}": text for path, text in SCRIPTS.items()},
         **{f"integration/{path}": text for path, text in (extra or {}).items()},
+        **(root or {}),  # plugin-root paths: a v2 connector's `connectors/<n>/auth/...`
     }
     return [TreeEntry(path, text.encode(), False) for path, text in sorted(files.items())]
 
 
-def integration_archive(extra: dict[str, str] | None = None) -> bytes:
-    return archive.build(integration_files(extra))
+def integration_archive(
+    extra: dict[str, str] | None = None, root: dict[str, str] | None = None
+) -> bytes:
+    return archive.build(integration_files(extra, root))
 
 
 def build_task_plugin(dest: Path) -> Path:

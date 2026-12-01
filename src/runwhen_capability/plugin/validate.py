@@ -582,6 +582,17 @@ class _Validator:
         file = self.key_file("authMethods")
         for name, method in _mapping(self.integration.get("authMethods")).items():
             ref = _mapping(method).get("script")
+            if self.tree.layout == "v2" and self.tree.connector_dir:
+                # the fold made it the plugin-root path; it must be a file of the connector's auth/
+                under = f"{self.tree.connector_dir}/auth/"
+                if isinstance(ref, str) and not (ref.startswith(under) and ref in self.tree.files):
+                    self.add(
+                        E_AUTH_SCRIPT_MISSING,
+                        file,
+                        _pointer("authMethods", name, "script"),
+                        f"auth script {ref!r} is not a file under {under}",
+                    )
+                continue
             if (
                 isinstance(ref, str)
                 and self.integration_path("authMethods", ref) not in self.tree.files

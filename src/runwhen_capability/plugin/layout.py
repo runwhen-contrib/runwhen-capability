@@ -30,6 +30,7 @@ E_LAYOUT_MIXED (the v2 folders are then not folded).
 
 from __future__ import annotations
 
+import posixpath
 import re
 from collections.abc import Mapping, MutableMapping
 from dataclasses import dataclass, field
@@ -232,6 +233,7 @@ def _fold_integration(
             continue
         integration[key] = value
         sources[key] = file
+    _plugin_root_auth_scripts(integration, f"connectors/{connector}")
     entry_points: dict[str, Any] = {}
     check = doc.get("check")
     if isinstance(check, str):
@@ -260,6 +262,25 @@ def _fold_integration(
         sources.setdefault("entryPoints", file)
     out.integration = integration
     out.sources = sources
+
+
+def _plugin_root_auth_scripts(integration: MutableMapping, folder: str) -> None:
+    """A connector.yaml auth method's `script` is relative to the connector folder; the
+    integration (and the auth plan built from it) names it by its plugin-root path
+    `connectors/<n>/<script>`. A script that leaves the folder is left as written, for
+    validation to refuse."""
+    methods = integration.get("authMethods")
+    if not isinstance(methods, dict):
+        return
+    out = {}
+    for name, method in methods.items():
+        ref = method.get("script") if isinstance(method, dict) else None
+        if isinstance(ref, str) and ref:
+            normal = posixpath.normpath(ref)
+            if not normal.startswith(("/", "..")) and normal != ".":
+                method = {**method, "script": f"{folder}/{normal}"}
+        out[name] = method
+    integration["authMethods"] = out
 
 
 def _fold_discovery(
