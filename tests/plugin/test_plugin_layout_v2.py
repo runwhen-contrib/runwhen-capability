@@ -311,6 +311,20 @@ def test_load_dir_skips_a_units_tests_directory(tmp_path):
     assert not [p for p in tree.files if "/tests/" in p]
 
 
+def test_rwtask_test_reads_a_units_fixtures_from_its_own_folder(
+    events, tmp_path, monkeypatch, capsys
+):
+    import shutil
+
+    from runwhen_capability.cli import main
+
+    root = tmp_path / "plugin"
+    shutil.copytree(V2, root)
+    monkeypatch.chdir(root)  # no --plugin-dir: `connector-demo` alone selects the V13 test
+    assert main(["test", "connector-demo"]) == 1
+    assert "connectors/demo/tests/<task>" in capsys.readouterr().out
+
+
 # -- explore and role ---------------------------------------------------------------------
 
 

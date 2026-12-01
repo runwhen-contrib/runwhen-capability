@@ -1077,13 +1077,22 @@ def _v13_test_flags(args: argparse.Namespace) -> bool:
 
 def _is_v13_test(args: argparse.Namespace) -> bool:
     """`rwtask test <skill>[/<task>]`: any V13 flag, or the first path segment names a
-    skill under `<plugin-dir>/skills/`, or the positional has a `/` and is not an existing
-    directory (a classic `rwtask test path/to/capabilities` keeps working)."""
+    skill under `<plugin-dir>/skills/` (or a v2 unit `<kind>-<folder>`), or the positional has
+    a `/` and is not an existing directory (a classic `rwtask test path/to/capabilities` keeps
+    working)."""
+    from .plugin.layout import UNIT_KINDS
+
     if _v13_test_flags(args):
         return True
     target = args.dir.split(":", 1)[-1]
-    if (Path(args.plugin_dir or ".") / "skills" / target.split("/", 1)[0]).is_dir():
+    plugin_dir = Path(args.plugin_dir or ".")
+    first = target.split("/", 1)[0]
+    if (plugin_dir / "skills" / first).is_dir():
         return True
+    for head, kind in UNIT_KINDS.items():
+        folder = first.removeprefix(f"{kind}-")
+        if folder != first and folder and (plugin_dir / head / folder).is_dir():
+            return True
     return "/" in args.dir and not Path(args.dir).is_dir()
 
 
@@ -1108,6 +1117,7 @@ def _test_v13(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
         ]
         if used:
             parser.error(f"{', '.join(used)} only apply with --record")
+    from .plugin.layout import task_dir
     from .plugin.shims import DEFAULT_SHIMS, check_tool_name
 
     try:
@@ -1134,7 +1144,8 @@ def _test_v13(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
             file=sys.stderr,
         )
         return 2
-    tests_root = directory / "skills" / skill / "tests"
+    # skills/<skill>/tests, or a v2 unit's own folder (connectors/<n>/tests, ...)
+    tests_root = directory / task_dir(next(iter(skill_tasks.values()))) / "tests"
     if args.record:
         task = skill_tasks.get(task_name)
         if task is None:
