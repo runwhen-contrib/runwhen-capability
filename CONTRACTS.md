@@ -631,10 +631,11 @@ Additive: no route, field or schema was removed, and every document that validat
 ## Events (D165)
 
 An event type is `events/<name>/event.yaml` (`event.schema.json`, `runwhen.com/event/v1`), next to
-its own `tasks.yaml`, `scripts/` and `schemas/`: `connector`, `name`, `title?`, `subject` (the
+its own `tasks.yaml`, `scripts/` and `schemas/`: `connector`, `name`, `title?`, `description?`, `subject` (the
 subject type), `payloadSchema?`, `matchFields` (`{name: {path, type: string|integer|number|boolean}}`,
 what subscriptions may filter on), `sources` (at least one of `poll: {task, every, filter?}` and
 `webhook: {auth, ref?, task, setup?}`) and `followUps`. Nothing else is allowed at the top level.
+`every` is `<n>s|m|h` and at least 60s; `filter` is a subset of the `matchFields` names.
 Each source is backed by one task of the folder's `tasks.yaml` with a fixed contract; undeclared
 inputs/outputs pass, a declared mismatch is an error:
 

@@ -18,6 +18,10 @@ class Type(Enum):
     boolean = "boolean"
 
 
+class MatchFieldName(RootModel[str]):
+    root: str = Field(..., max_length=64, pattern="^[A-Za-z][A-Za-z0-9_]*$")
+
+
 class TaskName(RootModel[str]):
     root: str = Field(
         ...,
@@ -83,8 +87,16 @@ class Poll(BaseModel):
         extra="forbid",
     )
     task: TaskName
-    every: common.Duration
-    filter: list[TaskName] | None = Field(None, min_length=1)
+    every: str = Field(
+        ...,
+        description="poll interval, at least 60s (the SDK checks the floor)",
+        pattern="^[1-9][0-9]*(s|m|h)$",
+    )
+    filter: list[MatchFieldName] | None = Field(
+        None,
+        description="matchFields names the task may narrow its query by (a subset of matchFields)",
+        min_length=1,
+    )
 
 
 class Setup(BaseModel):
@@ -132,6 +144,7 @@ class Event(BaseModel):
         pattern="^[a-z0-9]+([._-][a-z0-9]+)*$",
     )
     title: str | None = Field(None, max_length=128, min_length=1)
+    description: str | None = Field(None, max_length=1024, min_length=1)
     subject: common.Slug = Field(
         ..., description="the subject type; one run per (workspace, subject key)"
     )
@@ -140,7 +153,7 @@ class Event(BaseModel):
         description="a JSON Schema file of the event folder (e.g. ./schemas/incident.v1.json)",
     )
     matchFields: (
-        dict[constr(pattern=r"^[A-Za-z][A-Za-z0-9_]*$", max_length=64), MatchFields] | None
+        dict[constr(max_length=64, pattern=r"^[A-Za-z][A-Za-z0-9_]*$"), MatchFields] | None
     ) = Field(
         None,
         description="what subscriptions may filter on: a dotted path into the payload, and its type",

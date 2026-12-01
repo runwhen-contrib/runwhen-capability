@@ -142,7 +142,7 @@ def test_schema_accepts_the_notes_examples(text):
 
 def test_schema_accepts_hmac_webhook_with_setup_and_poll_filter():
     d = doc(ASSIGNED)
-    d["sources"]["poll"]["filter"] = ["only-mine"]
+    d["sources"]["poll"]["filter"] = ["assignment_group"]
     d["sources"]["webhook"] = {
         "auth": {"type": "hmac-sha256", "signatureHeader": "X-Sig", "encoding": "hex"},
         "task": "parse",
@@ -176,6 +176,9 @@ def test_schema_accepts_hmac_webhook_with_setup_and_poll_filter():
         lambda d: d["matchFields"].update(bad={"path": "a..b", "type": "string"}),
         lambda d: d["sources"]["poll"].pop("every"),
         lambda d: d["sources"]["poll"].update(every="soon"),
+        lambda d: d["sources"]["poll"].update(every="1h30m"),
+        lambda d: d["sources"]["poll"].update(filter=["not-a-field"]),
+        lambda d: d.update(description=""),
         lambda d: d["sources"].update(push={}),
         lambda d: d.update(followUps="yes"),
         lambda d: d["sources"].update(webhook={"auth": {"type": "hmac-sha256"}, "task": "t"}),
@@ -227,6 +230,29 @@ def test_load_event_dir_schema_violation(tmp_path):
     with pytest.raises(EventError) as caught:
         load_event_dir(folder(tmp_path, ASSIGNED + "bogus: 1\n", POLL_TASKS))
     assert caught.value.problems[0].code == E_EVENT
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "where"),
+    [
+        ("every: 1m}", "every: 30s}", "/sources/poll/every"),
+        ("every: 1m}", "every: 1m, filter: [state]}", "/sources/poll/filter"),
+    ],
+)
+def test_load_event_dir_source_rules(tmp_path, old, new, where):
+    # papi's rules (plugins/events.py): poll every >= 60s, filter a subset of matchFields.
+    with pytest.raises(EventError) as caught:
+        load_event_dir(folder(tmp_path, ASSIGNED.replace(old, new), POLL_TASKS))
+    assert [(p.code, p.path) for p in caught.value.problems if p.code == E_EVENT] == [
+        (E_EVENT, where)
+    ]
+
+
+def test_description_is_optional_and_accepted():
+    d = doc(ASSIGNED)
+    d["description"] = "Fires when an incident lands on a group."
+    assert schema_errors(d) == []
+    assert EventSpec.model_validate(d).description == d["description"]
 
 
 # -- check_event_tasks ---------------------------------------------------------
@@ -295,7 +321,7 @@ def test_from_legacy_linear_issue_changed():
     assert spec.title == "Issue created, updated or closed"
     assert spec.payloadSchema.root == "./schemas/issue-event.v1.json"
     poll = spec.sources.poll
-    assert (poll.task.root, poll.every.root) == ("linear-base/poll-issues", "2m")
+    assert (poll.task.root, poll.every) == ("linear-base/poll-issues", "2m")
     hook = spec.sources.webhook
     assert (hook.task.root, hook.ref.root) == ("linear-base/get-issue-event", "data.id")
     auth = hook.auth
@@ -413,3 +439,15 @@ def test_subscriptions_need_exactly_one_of_event_or_trigger():
     assert subs({"event": "snow-org/a.b", "trigger": "snow-org/a.b"}) != []
     assert subs({"match": {"x": 1}}) != []
     assert subs({"event": "snow-org/a.b", "chat": {}}) != []
+
+
+def test_from_legacy_carries_description_and_checks_the_poll_floor():
+    block = doc(LINEAR_TRIGGER)
+    block["description"] = "Linear issue changes."
+    assert EventSpec.from_legacy("issue.changed", block, "linear").description == (
+        "Linear issue changes."
+    )
+    block["schedule"] = "30s"
+    with pytest.raises(EventError) as caught:
+        EventSpec.from_legacy("issue.changed", block, "linear")
+    assert [p.path for p in caught.value.problems] == ["/sources/poll/every"]

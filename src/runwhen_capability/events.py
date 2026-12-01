@@ -54,6 +54,8 @@ E_EVENT_SCHEMA_MISSING = "E_EVENT_SCHEMA_MISSING"
 EVENT_FILE = "event.yaml"
 TASKS_FILE = "tasks.yaml"
 EVENTS_KIND = "rw.events.v1"
+MIN_POLL_SECONDS = 60  # papi's poll scheduler ticks once a minute
+_UNIT_SECONDS = {"s": 1, "m": 60, "h": 3600}
 
 # A legacy `trigger.webhook.scheme` field that moves into `sources.webhook.auth` unchanged.
 _SCHEME_FIELDS = (
@@ -116,9 +118,10 @@ class EventSpec(Event):
         `deliveries: [schedule]` becomes `sources.poll` (`poll` task every `schedule`), and
         `deliveries: [webhook]` becomes `sources.webhook` (`webhook.scheme` and `secret` become
         `auth`; `recordRef` becomes `ref` with the `refetch` task, or a `parse` task takes the
-        body). `subject.type`, `title`, `payloadSchema` and `setup` carry over. Task refs stay
-        the legacy `<skill>/<task>`; `updates` and `fieldPaths` have no field of their own: the
-        trigger an `updates` names is the one that gets `follow_ups` (see `from_legacy_triggers`).
+        body). `subject.type`, `title`, `description`, `payloadSchema` and `setup` carry over.
+        Task refs stay the legacy `<skill>/<task>`; `updates` and `fieldPaths` have no field of
+        their own: the trigger an `updates` names is the one that gets `follow_ups` (see
+        `from_legacy_triggers`).
         Raises `EventError` when the block has no source this model can express.
         """
         block = dict(trigger_block)
@@ -175,8 +178,9 @@ class EventSpec(Event):
             "subject": (block.get("subject") or {}).get("type"),
             "sources": sources,
         }
-        if "title" in block:
-            doc["title"] = block["title"]
+        for key in ("title", "description"):
+            if key in block:
+                doc[key] = block[key]
         if "payloadSchema" in block:
             doc["payloadSchema"] = block["payloadSchema"]
         if follow_ups:
@@ -187,7 +191,14 @@ class EventSpec(Event):
         ]
         if found:
             raise EventError(found)
-        return cls.model_validate(doc)
+        spec = cls.model_validate(doc)
+        found = [
+            EventProblem(E_EVENT, f"triggers/{name}", where, message)
+            for where, message in _source_problems(spec)
+        ]
+        if found:
+            raise EventError(found)
+        return spec
 
     @classmethod
     def from_legacy_triggers(
@@ -204,6 +215,33 @@ class EventSpec(Event):
     def to_doc(self) -> dict[str, Any]:
         """The event.yaml document (no defaults, no nulls)."""
         return self.model_dump(mode="json", exclude_none=True, exclude_unset=True)
+
+
+def _source_problems(spec: Event) -> list[tuple[str, str]]:
+    """(pointer, message) for the source rules the schema cannot express: a poll `every` of at
+    least MIN_POLL_SECONDS, and a poll `filter` that is a subset of `matchFields` (as papi)."""
+    poll = spec.sources.poll
+    if poll is None:
+        return []
+    out: list[tuple[str, str]] = []
+    seconds = int(poll.every[:-1]) * _UNIT_SECONDS[poll.every[-1]]
+    if seconds < MIN_POLL_SECONDS:
+        out.append(
+            (
+                "/sources/poll/every",
+                f"poll every {poll.every!r} is under {MIN_POLL_SECONDS}s",
+            )
+        )
+    declared = set(spec.matchFields or {})
+    unknown = [f.root for f in poll.filter or [] if f.root not in declared]
+    if unknown:
+        out.append(
+            (
+                "/sources/poll/filter",
+                f"poll filter {unknown} must be a subset of matchFields {sorted(declared)}",
+            )
+        )
+    return out
 
 
 def _tasks_by_name(tasks: Any) -> dict[str, Mapping]:
@@ -295,6 +333,8 @@ def load_event_files(files: Mapping[str, bytes]) -> tuple[EventSpec | None, list
     if violations:
         return None, [EventProblem(E_EVENT, EVENT_FILE, v.path, v.message) for v in violations]
     spec = EventSpec.model_validate(doc)
+    for where, message in _source_problems(spec):
+        problems.append(EventProblem(E_EVENT, EVENT_FILE, where, message))
 
     tasks_doc: Any = None
     if TASKS_FILE not in files:

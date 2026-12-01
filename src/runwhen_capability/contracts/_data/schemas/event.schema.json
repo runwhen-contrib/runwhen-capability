@@ -22,6 +22,11 @@
       "minLength": 1,
       "maxLength": 128
     },
+    "description": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1024
+    },
     "subject": {
       "$ref": "https://schemas.runwhen.com/common/v1.json#/$defs/slug",
       "description": "the subject type; one run per (workspace, subject key)"
@@ -34,8 +39,7 @@
       "type": "object",
       "maxProperties": 50,
       "propertyNames": {
-        "pattern": "^[A-Za-z][A-Za-z0-9_]*$",
-        "maxLength": 64
+        "$ref": "#/$defs/matchFieldName"
       },
       "additionalProperties": {
         "type": "object",
@@ -70,14 +74,18 @@
               "$ref": "#/$defs/taskName"
             },
             "every": {
-              "$ref": "https://schemas.runwhen.com/common/v1.json#/$defs/duration"
+              "type": "string",
+              "pattern": "^[1-9][0-9]*(s|m|h)$",
+              "description": "poll interval, at least 60s (the SDK checks the floor)"
             },
             "filter": {
               "type": "array",
               "items": {
-                "$ref": "#/$defs/taskName"
+                "$ref": "#/$defs/matchFieldName"
               },
-              "minItems": 1
+              "minItems": 1,
+              "uniqueItems": true,
+              "description": "matchFields names the task may narrow its query by (a subset of matchFields)"
             }
           },
           "required": [
@@ -142,6 +150,11 @@
   ],
   "additionalProperties": false,
   "$defs": {
+    "matchFieldName": {
+      "type": "string",
+      "pattern": "^[A-Za-z][A-Za-z0-9_]*$",
+      "maxLength": 64
+    },
     "taskName": {
       "type": "string",
       "pattern": "^[a-z0-9]+(-[a-z0-9]+)*(/[a-z0-9]+(-[a-z0-9]+)*)?$",
