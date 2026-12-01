@@ -1,0 +1,3 @@
+params:
+  - { name: connection, title: Demo connection, type: connection }
+  - { name: region, title: Region, type: string, default: eu }

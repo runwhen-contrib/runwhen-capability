@@ -1,0 +1,7 @@
+apiVersion: runwhen.com/event/v1
+connector: demo
+name: widget.changed
+subject: widget
+payloadSchema: ./schemas/widget.v1.json
+sources:
+  poll: { task: poll, every: 1m }

@@ -1,0 +1,14 @@
+apiVersion: runwhen.com/tasks/v1
+runtime: demo@1
+defaults: { credentials: demo/token }
+tasks:
+  - name: widget-status
+    title: Widget status
+    description: Reports the state of one widget.
+    script: scripts/status.py
+    readOnly: true
+    explore: true
+    permissions:
+      - { scopes: [read], resource: widgets }
+    outputs:
+      state: { schema: string }

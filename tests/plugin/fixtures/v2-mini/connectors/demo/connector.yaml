@@ -1,0 +1,15 @@
+apiVersion: runwhen.com/connector/v1
+title: Demo
+credentialTypes:
+  demo/token:
+    title: API token
+    materialize: { env: [DEMO_TOKEN] }
+authMethods:
+  token:
+    title: API token Secret
+    produces: demo/token
+    accepts: [k8s-secret, vault]
+    native: passthrough
+permissions:
+  schema: ./schemas/rule.json
+check: check-permissions

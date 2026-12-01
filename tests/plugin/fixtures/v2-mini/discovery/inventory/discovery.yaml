@@ -1,0 +1,4 @@
+apiVersion: runwhen.com/discovery/v1
+connector: demo
+task: discover
+schedule: "*/15 * * * *"

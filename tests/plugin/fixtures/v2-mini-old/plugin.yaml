@@ -1,0 +1,5 @@
+apiVersion: runwhen.com/plugin/v1
+name: demo
+version: 0.1.0
+description: A small plugin in the v2 layout - one connector, one discovery, one event and one skill.
+license: Apache-2.0

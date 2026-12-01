@@ -1,0 +1,18 @@
+apiVersion: runwhen.com/integration/v1
+platform: demo
+title: Demo
+credentialTypes:
+  demo/token:
+    title: API token
+    materialize: { env: [DEMO_TOKEN] }
+authMethods:
+  token:
+    title: API token Secret
+    produces: demo/token
+    accepts: [k8s-secret, vault]
+    native: passthrough
+permissions:
+  schema: ./schemas/rule.json
+entryPoints:
+  permissionCheck: { task: demo-base/check-permissions }
+  discovery: { task: demo-base/discover, schedule: "*/15 * * * *" }

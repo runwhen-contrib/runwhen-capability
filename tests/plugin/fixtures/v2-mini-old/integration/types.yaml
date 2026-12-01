@@ -1,0 +1,3 @@
+types:
+  demo: { root: true, rootKey: connection, plural: demo }
+  widget: { parent: demo, plural: widgets }
