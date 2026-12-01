@@ -211,6 +211,8 @@ def test_drop_role_variants() -> None:
 @pytest.mark.skipif(not REAL_PLUGINS.is_dir(), reason="runwhen-plugins checkout not present")
 @pytest.mark.parametrize("plugin", ["linear", "kubernetes", "servicenow"])
 def test_real_plugins(tmp_path: Path, plugin: str) -> None:
+    if not (REAL_PLUGINS / plugin / "integration").is_dir():
+        pytest.skip(f"{plugin} in the local checkout is already in the v2 layout")
     result = upconvert_to_v2_dir(REAL_PLUGINS / plugin, tmp_path / plugin)
     assert result.changed
     root = tmp_path / plugin
