@@ -417,6 +417,26 @@ class _Converter:
             discovery.tasks.append((skill, disc_task))
         d_dir = self.root / "discovery" / platform
         has_discovery = bool(disc_entry) or any((integ / f).is_file() for f in disc_files)
+        if has_discovery and not disc_entry:
+            types_doc = _load(integ / "types.yaml") if (integ / "types.yaml").is_file() else {}
+            types = (types_doc or {}).get("types") or {}
+            only_root = (
+                bool(types)
+                and all(isinstance(t, dict) and t.get("root") is True for t in types.values())
+                and not (integ / "facets.yaml").is_file()
+                and not (integ / "dependencies.yaml").is_file()
+            )
+            if only_root:
+                has_discovery = False
+                self.note(
+                    f"no discovery/{platform}/: no discover task and types.yaml holds only the "
+                    "root type (the connection is the root, D160)"
+                )
+            else:
+                self.result.warnings.append(
+                    f"discovery/{platform}/ has types but no discover task (a connector may add "
+                    "discovery later)"
+                )
 
         # connector.yaml: today's integration.yaml minus platform/entryPoints/triggers
         out = []

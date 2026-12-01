@@ -244,3 +244,34 @@ def test_real_plugins(tmp_path: Path, plugin: str) -> None:
     for rel in expected:
         assert (root / rel).is_file()
     assert upconvert_to_v2_dir(root, None).changed is False
+
+
+def _no_discover(tmp_path: Path, types: str) -> tuple[Path, object]:
+    src = tmp_path / "src"
+    shutil.copytree(SRC, src)
+    integ = src / "integration/integration.yaml"
+    line = '  discovery: { task: acme-base/discover, schedule: "*/15 * * * *" }\n'
+    assert line in integ.read_text()
+    integ.write_text(integ.read_text().replace(line, ""))
+    (src / "integration/types.yaml").write_text(types)
+    (src / "integration/facets.yaml").unlink()
+    (src / "integration/dependencies.yaml").unlink()
+    result = upconvert_to_v2_dir(src, tmp_path / "o")
+    return tmp_path / "o", result
+
+
+def test_root_only_types_without_discover_task_emit_no_discovery_folder(tmp_path: Path) -> None:
+    root = "types:\n  workspace: { root: true, plural: workspaces }\n"
+    out, result = _no_discover(tmp_path, root)
+    assert not (out / "discovery").exists()
+    assert any("only the root type" in n for n in result.notes)
+
+
+def test_non_root_types_without_discover_task_keep_discovery_folder(tmp_path: Path) -> None:
+    types = (
+        "types:\n  workspace: { root: true, plural: workspaces }\n"
+        "  thing: { parent: workspace, plural: things }\n"
+    )
+    out, result = _no_discover(tmp_path, types)
+    assert (out / "discovery/acme/types.yaml").is_file()
+    assert any("no discover task" in w for w in result.warnings)
