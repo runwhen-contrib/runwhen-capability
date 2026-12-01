@@ -253,6 +253,10 @@ class Outputs7(BaseModel):
 class Kind(Enum):
     rw_discovery_summary_v1 = "rw.discovery.summary.v1"
     rw_access_v1 = "rw.access.v1"
+    rw_events_v1 = "rw.events.v1"
+    rw_filter_v1 = "rw.filter.v1"
+    rw_objects_v1 = "rw.objects.v1"
+    rw_cases_v1 = "rw.cases.v1"
 
 
 class Outputs8(BaseModel):

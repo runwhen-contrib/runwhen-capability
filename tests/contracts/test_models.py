@@ -32,6 +32,10 @@ ROUND_TRIP_KNOWN: dict[str, str] = {}
 # Invalid fixtures the model accepts although the schema rejects them: fixture
 # -> the keyword datamodel-code-generator does not turn into a model constraint.
 MODEL_LOOSER_THAN_SCHEMA: dict[str, str] = {
+    "agent-subscriptions/invalid/event-and-trigger.yaml": (
+        "`oneOf: [{required: [event]}, {required: [trigger]}]` (exactly one of event / trigger)"
+    ),
+    "event/invalid/no-sources.yaml": "`minProperties: 1` on `sources`",
     "agent-template-params/invalid/no-connection.yaml": (
         "`contains` / `minContains` on the params array (exactly one connection param)"
     ),
