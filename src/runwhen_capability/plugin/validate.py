@@ -237,7 +237,11 @@ _TEMPLATE_FIXED = frozenset(
         "platform.egressIps",
     }
 )
-_TEMPLATE_TRIGGER_ONLY = frozenset({"trigger.webhook.url", "trigger.webhook.scheme"})
+# An event's (or legacy trigger's) webhook setup: `event.*` is the D165 name and `trigger.*` the
+# legacy one (papi resolves both for one release).
+_TEMPLATE_TRIGGER_ONLY = frozenset(
+    {"trigger.webhook.url", "trigger.webhook.scheme", "event.webhook.url", "event.webhook.scheme"}
+)
 _SCHEDULE = re.compile(r"([1-9][0-9]*)(s|m|h)")
 _MIN_SCHEDULE_SECONDS = 60
 EVENTS_KIND = "rw.events.v1"
@@ -796,7 +800,7 @@ class _Validator:
         if path in _TEMPLATE_TRIGGER_ONLY:
             if trigger:
                 return None
-            return f"{{{{{path}}}}} is only available in a trigger's setup"
+            return f"{{{{{path}}}}} is only available in an event's (or trigger's) webhook setup"
         return f"{{{{{path}}}}} is not a known template variable"
 
     # -- events (D165) ------------------------------------------------------------

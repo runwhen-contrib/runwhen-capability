@@ -189,6 +189,9 @@ def test_template_in_a_command_is_checked_and_known_variables_pass():
     bad = action("a", commands=[{"title": "c", "template": "{{trigger.webhook.url}}"}])
     d = only(setup_of([bad]), "E_SETUP_TEMPLATE")
     assert d.path == "/authMethods/m/setup/steps/0/commands/0/template"
+    for name in ("event.webhook.url", "event.webhook.scheme"):  # D165 names: event setups only, too
+        bad = action("a", commands=[{"title": "c", "template": "{{" + name + "}}"}])
+        assert only(setup_of([bad]), "E_SETUP_TEMPLATE").path.endswith("/commands/0/template")
 
 
 def test_event_edge_secret_is_only_for_triggers():
