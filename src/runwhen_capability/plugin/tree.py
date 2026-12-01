@@ -335,7 +335,10 @@ def load_entries(entries: Iterable[TreeEntry]) -> PluginTree:
         files=files,
         executable=frozenset(executable),
         diagnostics=diags,
-        layout="v2" if v2.present else "v1",
+        # events/ beside a legacy integration/ keeps it v1: no synthesised root, roles still apply
+        layout="v2"
+        if v2.present and not any(p.startswith("integration/") for p in files)
+        else "v1",
         units=v2.units,
         entry_point_files=v2.entry_point_files,
         connector_dir=v2.connector_dir,

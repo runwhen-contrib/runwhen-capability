@@ -859,6 +859,8 @@ class _Validator:
                 continue
             spec, problems = load_event_files(files)
             for p in problems:
+                if base + p.file in self.broken:  # a broken tasks.yaml: the loader said E_YAML
+                    continue
                 self.add(p.code, base + p.file, p.path or None, p.message)
             if spec is None:
                 continue

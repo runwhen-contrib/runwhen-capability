@@ -6,7 +6,7 @@ from __future__ import annotations
 from _plugin_fixtures import data_of, drop, kube_entries, put
 from test_events import ASSIGNED, HOOK_TASKS, POLL_TASKS
 
-from runwhen_capability.plugin import tree, validate_entries
+from runwhen_capability.plugin import load_entries, tree, validate_entries
 
 BASE = "events/incident-assigned/"
 
@@ -73,6 +73,12 @@ def test_legacy_triggers_still_validate_beside_events():
     assert codes(with_event()) == []
 
 
+def test_events_beside_integration_keep_the_v1_layout():
+    # no v2 deprecation warnings (root type, runwhen.role) for a legacy integration with events
+    assert load_entries(with_event()).layout == "v1"
+    assert [d.code for d in validate_entries(with_event())] == []
+
+
 def test_connector_must_be_the_integration_platform():
     assert codes(with_event(event=ASSIGNED)) == ["E_EVENT"]
 
@@ -132,3 +138,7 @@ def test_agent_template_match_keys_must_be_declared_match_fields():
     bad = "  match: {queue: DB-Ops}\n"
     assert codes(template("event", "incident.assigned", bad)) == ["E_AGENT_TEMPLATE_TRIGGER"]
     assert codes(template("trigger", "incident.assigned", bad)) == ["E_AGENT_TEMPLATE_TRIGGER"]
+
+
+def test_a_broken_event_tasks_yaml_is_reported_once():
+    assert codes(with_event(tasks="tasks: [\n")) == ["E_YAML"]
