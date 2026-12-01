@@ -17,6 +17,10 @@ Agent triggers, event envelopes and agent templates (agent-package INTERFACE 1, 
 - **Agent templates in plugins**: `agents/<name>/{agent.md, subscriptions.yaml, params.yaml}`, validated with `{{params.*}}` substituted (`E_AGENT_TEMPLATE`, `E_AGENT_TEMPLATE_PARAM`, `E_AGENT_TEMPLATE_TRIGGER`, `E_AGENT_TEMPLATE_REF`) and compiled into an optional `agents` key of `compiled-plugin`.
 - **Builtin `webhook` integration** (`contracts/builtin/webhook/integration.yaml`).
 
+### Fixed
+
+- **Lease output kinds**: `lease.schema.json` limited a task output `kind` to `rw.discovery.summary.v1` and `rw.access.v1`, so papi's lease check rejected every run of a task with an `rw.events.v1` output. It now allows the same kinds as `compiled-plugin` (adds `rw.events.v1`, `rw.filter.v1`, `rw.objects.v1`, `rw.cases.v1`); a test keeps the two enums equal.
+
 ## 0.7.0 (2026-11-30)
 
 Connection setup steps and trigger declarations as plugin data (setup-wizard INTERFACE 1.1-1.4; D67, D138).
