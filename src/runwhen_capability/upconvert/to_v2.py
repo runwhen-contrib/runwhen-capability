@@ -25,7 +25,6 @@ Everything is done in place on a directory; `upconvert_to_v2_dir` wraps that for
 from __future__ import annotations
 
 import ast
-import importlib
 import json
 import re
 import shutil
@@ -36,11 +35,11 @@ from typing import Any
 
 import yaml
 
+from ..events import EventError, EventSpec
 from ._common import UpconvertError
 
 CONNECTOR_API = "runwhen.com/connector/v1"
 DISCOVERY_API = "runwhen.com/discovery/v1"
-EVENT_API = "runwhen.com/event/v1"
 
 RW_COMPAT_MARKER = "# rw-compat:"
 RW_COMPAT_BLOCK = """\
@@ -578,6 +577,7 @@ class _Converter:
 
         # events
         event_dirs: list[tuple[Path, str]] = []
+        updated = {b.get("updates") for b in triggers.values() if isinstance(b, dict)}
         for trigger, block in triggers.items():
             folder = re.sub(r"[._\s]+", "-", f"{platform}-{trigger}").lower()
             target = _Target("events", folder)
@@ -589,7 +589,9 @@ class _Converter:
                     if (skill, task) not in target.tasks:
                         target.tasks.append((skill, task))
             e_dir = self.root / "events" / folder
-            self.write(e_dir / "event.yaml", self.event_yaml(platform, trigger, local))
+            self.write(
+                e_dir / "event.yaml", self.event_yaml(platform, trigger, local, trigger in updated)
+            )
             self.move_tasks(target, e_dir)
             event_dirs.append((e_dir, json.dumps(block)))
             self.note(f"triggers.{trigger} -> events/{folder}/")
@@ -699,39 +701,13 @@ class _Converter:
                     queue.append(base)
         return found
 
-    def event_yaml(self, platform: str, trigger: str, block: dict) -> str:
-        spec: Any = None
+    def event_yaml(self, platform: str, trigger: str, block: dict, follow_ups: bool) -> str:
         try:
-            events = importlib.import_module("runwhen_capability.events")
-            spec = events.EventSpec.from_legacy(block)
-        except ImportError:
-            warning = (
-                "runwhen_capability.events.EventSpec is not installed: events/*/event.yaml hold "
-                "the legacy trigger block under `legacy:` (TODO: convert with EventSpec.from_legacy)"
-            )
-            if warning not in self.result.warnings:
-                self.result.warnings.append(warning)
-        if spec is not None:
-            if hasattr(spec, "to_dict"):
-                spec = spec.to_dict()
-            elif hasattr(spec, "model_dump"):
-                spec = spec.model_dump(mode="json", by_alias=True, exclude_none=True)
-            if not isinstance(spec, dict):
-                raise UpconvertError(f"EventSpec.from_legacy returned {type(spec).__name__}")
-            doc = {"apiVersion": EVENT_API, "connector": platform, "name": trigger}
-            doc.update({k: v for k, v in spec.items() if k not in doc or k == "apiVersion"})
-            return _dump(doc)
-        head = (
-            "# TODO: runwhen_capability.events was not available when this was converted; "
-            "convert `legacy` with EventSpec.from_legacy\n"
-        )
-        doc = {
-            "apiVersion": EVENT_API,
-            "connector": platform,
-            "name": trigger,
-            "legacy": block,
-        }
-        return head + _dump(doc)
+            spec = EventSpec.from_legacy(trigger, block, platform, follow_ups=follow_ups)
+        except EventError as exc:
+            detail = "; ".join(f"{p.path or '/'}: {p.message}" for p in exc.problems)
+            raise UpconvertError(f"triggers.{trigger} has no event equivalent: {detail}") from exc
+        return _dump(spec.to_doc())
 
     # -- the rest -----------------------------------------------------------------------------
 

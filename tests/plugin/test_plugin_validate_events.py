@@ -43,7 +43,10 @@ def test_schema_violation_is_e_event():
 
 
 def test_unknown_task():
-    assert codes(with_event(tasks=HOOK_TASKS)) == ["E_EVENT_TASK_UNKNOWN"]
+    # event tasks are real tasks (D158): their scripts must exist too
+    entries = with_event(tasks=HOOK_TASKS)
+    entries = put(entries, BASE + "scripts/get.py", "def main(ctx):\n    pass\n")
+    assert codes(entries) == ["E_EVENT_TASK_UNKNOWN"]
 
 
 def test_contract_mismatch():
@@ -67,8 +70,7 @@ def test_event_files_outside_the_layout_are_refused():
 
 def test_legacy_triggers_still_validate_beside_events():
     assert "triggers:" not in data_of(kube_entries(), "integration/integration.yaml")
-    entries = drop(with_event(), BASE + "scripts/poll.py")
-    assert codes(entries) == []
+    assert codes(with_event()) == []
 
 
 def test_connector_must_be_the_integration_platform():
@@ -98,6 +100,7 @@ def test_duplicate_event_name_is_e_event():
     entries = put(entries, other + "event.yaml", KUBE_ASSIGNED)
     entries = put(entries, other + "tasks.yaml", POLL_TASKS)
     entries = put(entries, other + "schemas/incident.v1.json", "{}")
+    entries = put(entries, other + "scripts/poll.py", "def main(ctx):\n    pass\n")
     found = [(d.code, d.file, d.path) for d in validate_entries(entries) if d.severity == "error"]
     assert found == [("E_EVENT", other + "event.yaml", "/name")]
 

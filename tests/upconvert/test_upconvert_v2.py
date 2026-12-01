@@ -5,13 +5,13 @@ from __future__ import annotations
 import importlib.util
 import shutil
 import sys
-import types
 from pathlib import Path
 
 import pytest
 import yaml
 
 from runwhen_capability.cli import main
+from runwhen_capability.events import load_event_dir
 from runwhen_capability.upconvert.to_v2 import (
     RW_COMPAT_MARKER,
     drop_role,
@@ -96,36 +96,17 @@ def test_event_and_mixed_skill(out: Path) -> None:
     assert not (out / "integration").exists()
 
 
-def test_event_yaml_without_events_module(out: Path) -> None:
-    doc = load(out / "events/acme-thing-changed/event.yaml")
-    assert doc["name"] == "thing.changed" and doc["connector"] == "acme"
-    assert doc["legacy"]["poll"] == "poll-things"  # refs made local
-    assert "TODO" in (out / "events/acme-thing-changed/event.yaml").read_text()
-
-
-def test_event_yaml_through_event_spec(tmp_path: Path, monkeypatch) -> None:
-    seen = []
-
-    class EventSpec:
-        @staticmethod
-        def from_legacy(block):
-            seen.append(block)
-            return {"subject": "thing", "sources": {"poll": {"task": block["poll"], "every": "2m"}}}
-
-    fake = types.ModuleType("runwhen_capability.events")
-    fake.EventSpec = EventSpec
-    monkeypatch.setitem(sys.modules, "runwhen_capability.events", fake)
-    result = upconvert_to_v2_dir(SRC, tmp_path / "o")
-    doc = load(tmp_path / "o/events/acme-thing-changed/event.yaml")
-    assert doc == {
-        "apiVersion": "runwhen.com/event/v1",
-        "connector": "acme",
-        "name": "thing.changed",
-        "subject": "thing",
-        "sources": {"poll": {"task": "poll-things", "every": "2m"}},
-    }
-    assert seen[0]["refetch"] == "get-thing-event"
-    assert not result.warnings
+def test_event_yaml_comes_from_event_spec(out: Path) -> None:
+    folder = out / "events/acme-thing-changed"
+    doc = load(folder / "event.yaml")
+    assert doc["apiVersion"] == "runwhen.com/event/v1"
+    assert doc["connector"] == "acme" and doc["name"] == "thing.changed"
+    assert doc["subject"] == "thing"
+    assert "legacy" not in doc and "TODO" not in (folder / "event.yaml").read_text()
+    # the source tasks are local names, and the folder passes the events validator
+    assert doc["sources"]["poll"]["task"] == "poll-things"
+    spec = load_event_dir(folder)
+    assert spec.name == "thing.changed"
 
 
 def test_explore_roles_agents_and_refs(out: Path) -> None:

@@ -18,6 +18,7 @@ tasks:
     script: scripts/poll_things.py
     readOnly: true
     outputs:
+      events: { kind: rw.events.v1 }
       nextCursor: { schema: ./schemas/cursor.v1.json }
   - name: get-thing-event
     description: Refetch.

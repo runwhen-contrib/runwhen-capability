@@ -22,8 +22,8 @@ understand, so their rules stay in one place:
 - templates/agents/<n>/ are the agent templates.
 
 One connector and at most one discovery per plugin for now (E_LAYOUT otherwise). A plugin
-uses one layout: `integration/` with any v2 folder, or `agents/` with `templates/agents/`, is
-E_LAYOUT_MIXED (the v2 folders are then not folded).
+uses one layout: `integration/` with connectors/ or discovery/ (events/ may sit beside it),
+or `agents/` with `templates/agents/`, is E_LAYOUT_MIXED (the v2 folders are then not folded).
 
 `task_dir` is the folder of a compiled or leased task: its `dir`, else `skills/<skill>`.
 """
@@ -128,8 +128,9 @@ def fold_v2(
 
     legacy_integration = any(p.startswith("integration/") for p in files)
     legacy_agents = any(p.startswith("agents/") for p in files)
-    if legacy_integration and any(folders.values()):
-        used = ", ".join(h for h in folders if folders[h])
+    # events/ does not conflict with integration/ (a legacy integration may carry events).
+    if legacy_integration and (folders["connectors"] or folders["discovery"]):
+        used = ", ".join(h for h in ("connectors", "discovery") if folders[h])
         diags.append(
             _diag(
                 E_LAYOUT_MIXED,
