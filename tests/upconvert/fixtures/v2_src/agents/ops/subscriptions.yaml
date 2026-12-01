@@ -1,0 +1,3 @@
+- trigger: "{{params.connection}}/thing.changed"
+  filter:
+    task: acme:acme-base/check

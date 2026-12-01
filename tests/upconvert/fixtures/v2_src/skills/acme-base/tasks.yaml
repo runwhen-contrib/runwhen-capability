@@ -1,0 +1,32 @@
+apiVersion: runwhen.com/tasks/v1
+runtime: universal@1
+defaults: { credentials: acme/api-key, timeout: 60s }
+tasks:
+  # the permission check
+  - name: check
+    description: Checks the key.
+    script: scripts/check.py
+    readOnly: true
+    outputs:
+      viewer: { schema: ./schemas/viewer.v1.json }
+  - name: discover
+    description: Lists things.
+    script: scripts/discover.py
+    readOnly: true
+  - name: poll-things
+    description: Polls.
+    script: scripts/poll_things.py
+    readOnly: true
+    outputs:
+      nextCursor: { schema: ./schemas/cursor.v1.json }
+  - name: get-thing-event
+    description: Refetch.
+    script: scripts/get_thing_event.py
+    readOnly: true
+  - name: acme-cli
+    description: Raw CLI.
+    script: scripts/acme_cli.py
+    readOnly: false
+  - name: write-thing
+    description: Writes.
+    script: scripts/write_thing.py

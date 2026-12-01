@@ -1,0 +1,34 @@
+apiVersion: runwhen.com/integration/v1
+platform: acme
+title: Acme
+docs: https://example.com
+
+# --- what tools read ---
+credentialTypes:
+  acme/api-key:
+    title: Acme API key
+    materialize:
+      env: [ACME_API_KEY]
+
+authMethods:
+  api-key: { title: Key, produces: acme/api-key, accepts: [file], native: passthrough }
+  script: { title: Script, produces: acme/api-key, accepts: [file], script: auth/mint.py }
+
+permissions:
+  schema: ./schemas/acme-permission.json
+
+# --- plug-in points ---
+entryPoints:
+  discovery: { task: acme-base/discover, schedule: "*/15 * * * *" }
+  cli: { task: acme-base/acme-cli }
+  permissionCheck: { task: acme-base/check }
+
+triggers:
+  thing.changed:
+    title: Thing changed
+    deliveries: [schedule]
+    schedule: 2m
+    poll: acme-base/poll-things
+    refetch: acme-base/get-thing-event
+    subject: { type: thing }
+    payloadSchema: ./schemas/thing-event.v1.json
