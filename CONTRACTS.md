@@ -648,7 +648,11 @@ inputs/outputs pass, a declared mismatch is an error:
 `rwtask validate` checks every `events/<n>/` of a plugin: `E_EVENT` (event.yaml breaks the schema),
 `E_EVENT_TASK_UNKNOWN` (a source task is not in the folder's tasks.yaml), `E_EVENT_CONTRACT`
 (a task breaks its source's contract), `E_EVENT_SCHEMA_MISSING` (`payloadSchema` is not a file of
-the folder). `runwhen_capability.events` holds `EventSpec`, `load_event_dir`, `check_event_tasks`,
+the folder); `E_EVENT` also when `connector` is not one of the plugin's `connectors/<n>/` folders
+(or, with none, the legacy integration's `platform`) or the event name is taken by another
+`events/<n>/` or a trigger. In an agent template, a `match` key on one of the plugin's own
+`events/<n>/` events must be a declared `matchFields` name (`E_AGENT_TEMPLATE_TRIGGER`).
+`runwhen_capability.events` holds `EventSpec`, `load_event_dir`, `check_event_tasks`,
 `EventSpec.from_legacy` (an `integration.yaml` trigger block as an event; the trigger an `updates`
 names gets `followUps`) and `envelope(spec, ...)`, which builds the D144 envelope with `match`
 read from the `matchFields` paths of the payload. Agent `subscriptions.yaml` items take `event:`

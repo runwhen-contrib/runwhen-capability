@@ -6,12 +6,16 @@ from __future__ import annotations
 from _plugin_fixtures import data_of, drop, kube_entries, put
 from test_events import ASSIGNED, HOOK_TASKS, POLL_TASKS
 
-from runwhen_capability.plugin import validate_entries
+from runwhen_capability.plugin import tree, validate_entries
 
 BASE = "events/incident-assigned/"
 
 
-def with_event(entries=None, *, event=ASSIGNED, tasks=POLL_TASKS, schema="{}"):
+# kube_entries() is the `kubernetes` integration: its events name that connector.
+KUBE_ASSIGNED = ASSIGNED.replace("connector: servicenow", "connector: kubernetes")
+
+
+def with_event(entries=None, *, event=KUBE_ASSIGNED, tasks=POLL_TASKS, schema="{}"):
     entries = entries or kube_entries()
     entries = put(entries, BASE + "event.yaml", event)
     if tasks is not None:
@@ -35,7 +39,7 @@ def test_the_kube_mini_baseline_has_no_errors():
 
 
 def test_schema_violation_is_e_event():
-    assert codes(with_event(event=ASSIGNED + "bogus: 1\n")) == ["E_EVENT"]
+    assert codes(with_event(event=KUBE_ASSIGNED + "bogus: 1\n")) == ["E_EVENT"]
 
 
 def test_unknown_task():
@@ -67,12 +71,43 @@ def test_legacy_triggers_still_validate_beside_events():
     assert codes(entries) == []
 
 
-def template(event_key: str, event_type: str):
+def test_connector_must_be_the_integration_platform():
+    assert codes(with_event(event=ASSIGNED)) == ["E_EVENT"]
+
+
+def test_connector_must_be_a_connectors_folder_when_there_are_any(monkeypatch):
+    # The connectors/ layout is not allowed yet (plugin-format-v2 adds it); let it through.
+    allows = tree.layout_allows
+    monkeypatch.setattr(
+        tree, "layout_allows", lambda path: path.startswith("connectors/") or allows(path)
+    )
+    entries = put(with_event(event=ASSIGNED), "connectors/servicenow/connector.yaml", "x: 1\n")
+    assert "E_EVENT" not in codes(entries)
+    entries = put(with_event(), "connectors/servicenow/connector.yaml", "x: 1\n")
+    assert "E_EVENT" in codes(entries)
+
+
+def test_connector_is_not_checked_without_connectors_or_integration():
+    entries = drop(with_event(event=ASSIGNED), "integration/integration.yaml")
+    assert "E_EVENT" not in codes(entries)
+
+
+def test_duplicate_event_name_is_e_event():
+    entries = with_event()
+    other = "events/incident-assigned-2/"
+    entries = put(entries, other + "event.yaml", KUBE_ASSIGNED)
+    entries = put(entries, other + "tasks.yaml", POLL_TASKS)
+    entries = put(entries, other + "schemas/incident.v1.json", "{}")
+    found = [(d.code, d.file, d.path) for d in validate_entries(entries) if d.severity == "error"]
+    assert found == [("E_EVENT", other + "event.yaml", "/name")]
+
+
+def template(event_key: str, event_type: str, match: str = ""):
     entries = with_event()
     for name, text in {
         "agent.md": "---\ntitle: T\ndescription: D\nmodels: { primary: standard }\n"
         "connections: [{{params.connection}}]\n---\nHandle.\n",
-        "subscriptions.yaml": f'- {event_key}: "{{{{params.connection}}}}/{event_type}"\n',
+        "subscriptions.yaml": f'- {event_key}: "{{{{params.connection}}}}/{event_type}"\n{match}',
         "params.yaml": "params:\n  - { name: connection, title: Cluster, type: connection }\n",
     }.items():
         entries = put(entries, f"agents/inc/{name}", text)
@@ -86,3 +121,11 @@ def test_agent_template_subscribes_to_a_plugin_event_by_event_or_trigger_key():
 
 def test_agent_template_event_must_be_one_of_the_plugins():
     assert codes(template("event", "incident.gone")) == ["E_AGENT_TEMPLATE_TRIGGER"]
+
+
+def test_agent_template_match_keys_must_be_declared_match_fields():
+    ok = "  match: {assignment_group: [DB-Ops], priority: 1}\n"
+    assert codes(template("event", "incident.assigned", ok)) == []
+    bad = "  match: {queue: DB-Ops}\n"
+    assert codes(template("event", "incident.assigned", bad)) == ["E_AGENT_TEMPLATE_TRIGGER"]
+    assert codes(template("trigger", "incident.assigned", bad)) == ["E_AGENT_TEMPLATE_TRIGGER"]

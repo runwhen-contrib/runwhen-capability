@@ -72,6 +72,9 @@ Semantic (errors unless noted)
   `events/<n>/event.yaml` (D165): breaks event.schema.json; a source
   names a task its folder's tasks.yaml lacks; a source task declares inputs/outputs that differ
   from the source's fixed contract (events.py); the `payloadSchema` is not a file of the folder.
+  E_EVENT also when `connector` is not one of the plugin's `connectors/<n>/` folders (or, with
+  none, the legacy integration's `platform`), or the event name is taken by another
+  `events/<n>/` or an integration.yaml trigger.
 - E_TRIGGER_TASK_UNKNOWN -- a trigger's `poll` or `refetch` names a task this plugin
   does not have. E_TRIGGER -- a trigger breaks a rule of its own: a schedule delivery
   without a schedule (at least 60s) and a poll task, a webhook delivery without a
@@ -95,8 +98,9 @@ Semantic (errors unless noted)
   agent.md and subscriptions.yaml after `{{params.*}}` is replaced by a placeholder).
   E_AGENT_TEMPLATE_PARAM -- a `{{params.<x>}}` naming no declared param, a `{{params.`
   reference that is not of that form, or two params of one name. E_AGENT_TEMPLATE_TRIGGER --
-  a subscription's `trigger` that is not `{{params.<connection param>}}/<type>` of a trigger
-  of this plugin's integration.
+  a subscription's `event` / `trigger` that is not `{{params.<connection param>}}/<type>` of a
+  trigger or event of this plugin, or a `match` key that is not a `matchFields` name of the
+  plugin's `events/<n>/` event it names.
   E_AGENT_TEMPLATE_REF -- a `writes`, `writes_require_approval`, `filter`, `values_from` or
   `approvals` task of this plugin that it does not have (refs to other plugins and to the
   workspace are not checked).
@@ -129,7 +133,7 @@ from ..contracts import (
 from ..contracts.plugin_schema import iter_schema_problems
 from ..custom.diagnostics import Diagnostic
 from ..custom.schema_notation import SchemaNotationError, compile_schema_notation
-from ..events import EVENT_FILE, load_event_files
+from ..events import E_EVENT, EVENT_FILE, EventSpec, load_event_files
 from .semver import satisfies
 from .tree import (
     AGENT_FILES,
@@ -280,6 +284,7 @@ class _Validator:
         self.plugin = tree.plugin
         self.integration = tree.integration
         self.sources = tree.integration_sources
+        self._event_specs: dict[str, EventSpec] | None = None
         # Files whose content did not load: their documents are not checked again.
         self.broken = {
             d.file for d in tree.diagnostics if d.code in (E_YAML, E_SKILL_MD_MISSING) and d.file
@@ -751,19 +756,45 @@ class _Validator:
                 folders.setdefault(parts[1], {})[parts[2]] = data
         return folders
 
+    def event_specs(self) -> dict[str, EventSpec]:
+        """Folder name -> the `EventSpec` of each `events/<n>/` whose event.yaml loads."""
+        if self._event_specs is None:
+            self._event_specs = {}
+            for folder, files in sorted(self.event_folders().items()):
+                spec, _ = load_event_files(files)
+                if spec is not None:
+                    self._event_specs[folder] = spec
+        return self._event_specs
+
     def event_names(self) -> set[str]:
         """The names the plugin's `events/<n>/event.yaml` files declare."""
-        names = set()
-        for files in self.event_folders().values():
-            spec, _ = load_event_files(files)
-            if spec is not None:
-                names.add(spec.name)
-        return names
+        return {spec.name for spec in self.event_specs().values()}
+
+    def event_connectors(self) -> tuple[set[str], str] | None:
+        """The connector names an event may declare, and how to say so; None skips the check.
+        `connectors/<n>/` folders when there are any, else the legacy integration's `platform`
+        (the name papi keys its connector by)."""
+        folders = {
+            parts[1]
+            for parts in (path.split("/", 2) for path in self.tree.files)
+            if parts[0] == "connectors" and len(parts) == 3
+        }
+        if folders:
+            return folders, f"one of the plugin's connectors/ folders {sorted(folders)}"
+        platform = _mapping(self.integration).get("platform")
+        if isinstance(platform, str) and platform:
+            return {platform}, f"the integration's platform {platform!r}"
+        return None
 
     def check_events(self) -> None:
         """Each `events/<n>/`: event.yaml against its schema (E_EVENT), the source tasks exist in
         the folder's tasks.yaml (E_EVENT_TASK_UNKNOWN) and fit their fixed contracts
-        (E_EVENT_CONTRACT), the payloadSchema is a JSON object file (E_EVENT_SCHEMA_MISSING)."""
+        (E_EVENT_CONTRACT), the payloadSchema is a JSON object file (E_EVENT_SCHEMA_MISSING); the
+        connector is the plugin's and the name is not taken by another event or trigger (E_EVENT,
+        as papi's loader)."""
+        connectors = self.event_connectors()
+        triggers = _mapping(self.integration.get("triggers")) if self.integration else {}
+        named: dict[str, str] = {}
         for folder, files in sorted(self.event_folders().items()):
             base = f"events/{folder}/"
             if base + EVENT_FILE in self.broken:
@@ -773,6 +804,28 @@ class _Validator:
                 self.add(p.code, base + p.file, p.path or None, p.message)
             if spec is None:
                 continue
+            if connectors is not None and spec.connector.root not in connectors[0]:
+                self.add(
+                    E_EVENT,
+                    base + EVENT_FILE,
+                    "/connector",
+                    f"connector {spec.connector.root!r} must be {connectors[1]}",
+                )
+            if spec.name in triggers:
+                self.add(
+                    E_EVENT,
+                    base + EVENT_FILE,
+                    "/name",
+                    f"event {spec.name!r} is also a trigger of integration.yaml",
+                )
+            elif spec.name in named:
+                self.add(
+                    E_EVENT,
+                    base + EVENT_FILE,
+                    "/name",
+                    f"event {spec.name!r} is also defined in events/{named[spec.name]}/",
+                )
+            named.setdefault(spec.name, folder)
             ref = spec.payloadSchema.root if spec.payloadSchema is not None else None
             target = _resolve(base, ref) if ref else None
             if target in self.tree.files:
@@ -1628,6 +1681,12 @@ class _Validator:
         self.schema("agent-subscriptions", doc, file)
         triggers = _mapping(self.integration.get("triggers")) if self.integration else {}
         known = set(triggers) | self.event_names()
+        # The plugin's own events/ events (not legacy triggers): `match` keys are matchFields.
+        match_fields = {
+            spec.name: set(spec.matchFields or {})
+            for spec in self.event_specs().values()
+            if spec.name not in triggers
+        }
         for i, item in enumerate(_sequence(doc)):
             item = _mapping(item)
             flt = item.get("filter")
@@ -1658,6 +1717,17 @@ class _Validator:
                     where,
                     f"trigger type {trigger_type!r} is not a trigger or event of this plugin",
                 )
+            elif trigger_type in match_fields:
+                declared_fields = match_fields[trigger_type]
+                for field in _mapping(item.get("match")):
+                    if field not in declared_fields:
+                        self.add(
+                            E_AGENT_TEMPLATE_TRIGGER,
+                            file,
+                            _pointer(i, "match", field),
+                            f"match key {field!r} is not a matchFields name of event "
+                            f"{trigger_type!r} {sorted(declared_fields)}",
+                        )
 
     def check_connections(self) -> None:
         data = self.tree.files.get("connections.yaml")
