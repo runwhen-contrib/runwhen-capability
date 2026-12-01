@@ -640,3 +640,62 @@ def test_no_event_folder_means_no_events_key():
     assert "events" not in compile_entries(dir_entries(OLD))
     entries = [e for e in v2_entries() if not e.path.startswith("events/")]
     assert "events" not in compile_entries(entries)
+
+
+# -- a workspace item: no plugin.yaml, one folder under skills|connectors|discovery|events (D155) --
+
+
+def _workspace_tree(*heads: str, auth: bool = False):
+    entries = [e for e in v2_entries() if e.path.split("/")[0] in heads]
+    return _with_script_in("auth/token.py", entries) if auth else entries
+
+
+def _with_script_in(ref: str, entries):
+    entries = edit(
+        entries,
+        "connectors/demo/connector.yaml",
+        "    native: passthrough\n",
+        f"    script: {ref}\n",
+    )
+    return put(entries, "connectors/demo/auth/token.py", "print(1)\n")
+
+
+def test_a_connector_only_workspace_tree_compiles_as_the_workspace_plugin():
+    entries = _workspace_tree("connectors", auth=True)
+    assert validate_entries(entries) == []
+    doc = compile_entries(entries, workspace_revision=4)
+    validate_contract("compiled-plugin", doc)
+    assert doc["plugin"]["name"] == "workspace"
+    assert doc["plugin"]["version"] == "0.0.0-rev.4"
+    assert doc["integration"] is not None
+    method = doc["integration"]["definition"]["authMethods"]["token"]
+    assert method["script"] == "connectors/demo/auth/token.py"
+    assert [t["ref"] for t in doc["tasks"]] == ["workspace:connector-demo/check-permissions"]
+
+
+def test_a_connector_with_discovery_workspace_tree_compiles():
+    doc = compile_entries(_workspace_tree("connectors", "discovery"), workspace_revision=1)
+    assert doc["plugin"]["version"] == "0.0.0-rev.1"
+    assert "discovery" in doc["integration"]["definition"]["entryPoints"]
+
+
+def test_a_discovery_only_tree_is_a_workspace_tree_but_needs_its_connector():
+    # not E_PLUGIN_MISSING: the missing connector is the layout error
+    assert "E_PLUGIN_MISSING" not in codes(_workspace_tree("discovery"))
+    assert "E_LAYOUT" in codes(_workspace_tree("discovery"))
+
+
+def test_an_events_only_workspace_tree_compiles():
+    entries = _workspace_tree("events")
+    assert [d for d in validate_entries(entries) if d.severity == "error"] == []
+    doc = compile_entries(entries, workspace_revision=2)
+    assert doc["plugin"]["name"] == "workspace"
+    assert doc["integration"] is None
+    assert set(doc["events"]) == {"widget-changed"}
+
+
+def test_a_workspace_tree_with_only_rules_is_still_missing_its_plugin_yaml():
+    entries = [TreeEntry("rules/x.md", b"---\nname: x\ndescription: y\n---\nz\n")]
+    assert codes(entries) == ["E_PLUGIN_MISSING"]
+    entries = _workspace_tree("connectors") + entries
+    assert "E_PLUGIN_MISSING" in codes(entries)

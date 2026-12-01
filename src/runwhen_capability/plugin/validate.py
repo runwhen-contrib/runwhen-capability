@@ -9,7 +9,8 @@ Schema
   the JSON pointer into the document.
 
 Semantic (errors unless noted)
-- E_PLUGIN_MISSING -- no plugin.yaml in a tree that is more than workspace skills.
+- E_PLUGIN_MISSING -- no plugin.yaml in a tree that is more than a workspace tree (skills/,
+  connectors/, discovery/ and events/ only).
 - E_SKILL_NAME_MISMATCH / E_FILE_NAME_MISMATCH -- frontmatter `name` differs from
   the skill folder / the rule or knowledge file stem.
 - E_TASK_NAME_DUPLICATE -- two tasks of one skill share a name.
@@ -146,6 +147,7 @@ from ..contracts.plugin_schema import iter_schema_problems
 from ..custom.diagnostics import Diagnostic
 from ..custom.schema_notation import SchemaNotationError, compile_schema_notation
 from ..events import E_EVENT, EVENT_FILE, EventSpec, load_event_files
+from .layout import UNIT_KINDS
 from .semver import satisfies
 from .tree import (
     AGENT_FILES,
@@ -158,6 +160,9 @@ from .tree import (
 )
 
 E_SCHEMA = "E_SCHEMA"
+# A workspace item is a tree with no plugin.yaml and files only under these folders.
+_WORKSPACE_HEADS = tuple(f"{head}/" for head in ("skills", *UNIT_KINDS))
+
 E_PLUGIN_MISSING = "E_PLUGIN_MISSING"
 E_SKILL_NAME_MISMATCH = "E_SKILL_NAME_MISMATCH"
 E_FILE_NAME_MISMATCH = "E_FILE_NAME_MISMATCH"
@@ -415,13 +420,14 @@ class _Validator:
             return
         if "plugin.yaml" in self.broken:
             return
-        only_skills = all(path.startswith("skills/") for path in self.tree.files)
-        if not only_skills:
+        only_workspace = all(path.startswith(_WORKSPACE_HEADS) for path in self.tree.files)
+        if not only_workspace:
             self.add(
                 E_PLUGIN_MISSING,
                 "plugin.yaml",
                 None,
-                "a plugin needs a plugin.yaml (only a workspace skill tree has none)",
+                "a plugin needs a plugin.yaml (only a workspace tree of skills, connectors, "
+                "discovery and events has none)",
             )
 
     def check_dependencies(self) -> None:

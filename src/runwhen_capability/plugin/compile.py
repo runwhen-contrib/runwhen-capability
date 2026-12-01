@@ -79,8 +79,9 @@ def compile_tree(
     finds an error (warnings do not block). `dependencies` are the required
     integrations to validate against (see validate_tree); they do not change the output.
 
-    `workspace_revision` (>= 1) compiles a skill-only tree as the workspace plugin at
-    version `0.0.0-rev.<n>`; without it such a tree is E_PLUGIN_MISSING. It is a
+    `workspace_revision` (>= 1) compiles a tree of skills, connectors, discovery and events
+    (no plugin.yaml) as the workspace plugin at version `0.0.0-rev.<n>`; without it such a
+    tree is E_PLUGIN_MISSING. It is a
     ValueError for a tree that has a plugin.yaml or for a revision below 1."""
     if workspace_revision is not None and (
         isinstance(workspace_revision, bool)
@@ -95,7 +96,7 @@ def compile_tree(
         raise PluginInvalid(errors)
     if tree.plugin is not None:
         plugin = copy.deepcopy(tree.plugin)
-    elif workspace_revision is not None and tree.skills:
+    elif workspace_revision is not None and (tree.skills or tree.units):
         plugin = _workspace_plugin(tree, workspace_revision)
     else:
         raise PluginInvalid(
@@ -107,7 +108,7 @@ def compile_tree(
                     + (
                         ""
                         if workspace_revision is None
-                        else " (a workspace skill revision needs at least one skill)"
+                        else " (a workspace revision needs a skill, connector, discovery or event)"
                     ),
                 )
             ]
@@ -142,7 +143,11 @@ def compile_tree(
 
 
 def _workspace_plugin(tree: PluginTree, revision: int) -> dict:
-    description = "Workspace skill " + ", ".join(sorted(tree.skills))
+    if tree.units:
+        names = sorted([*tree.skills, *tree.units])
+        description = "Workspace item " + ", ".join(names)
+    else:
+        description = "Workspace skill " + ", ".join(sorted(tree.skills))
     return {
         "name": WORKSPACE_PLUGIN,
         "version": f"0.0.0-rev.{revision}",
