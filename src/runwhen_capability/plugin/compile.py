@@ -10,6 +10,12 @@ permissions hashed, settings merged, inputs with `required` resolved, an
 
 The output is deterministic: skills, tasks (file order within a skill), rules and
 knowledge have a fixed order, and it never depends on the order of the entries.
+
+A v2 plugin (layout.py) compiles to the same document: its connector, discovery and event
+folders are not skills (nothing in `skills[]`), their tasks are in `tasks[]` with `skill` =
+`<kind>-<folder>`, `ref` = `<plugin>:<kind>-<folder>/<task>` and `dir` = the folder, and
+`integration.dir` names the connector folder that the auth script refs resolve against.
+A skill task has no `dir` (it is `skills/<skill>`).
 All paths inside the document (`script`, `files`, `schemaRef`) are relative to the
 plugin root, the same paths the lease and the archive use.
 
@@ -35,7 +41,7 @@ from ..contracts import TreeEntry, check, load_yaml, permission_hash, schema, ta
 from ..custom.diagnostics import Diagnostic
 from ..custom.schema_notation import compile_schema_notation
 from . import PluginInvalid
-from .tree import PluginTree, load_entries
+from .tree import PluginTree, SkillTree, load_entries
 from .validate import E_PLUGIN_MISSING, validate_tree
 
 if TYPE_CHECKING:
@@ -109,7 +115,9 @@ def compile_tree(
     plugin_name = plugin["name"]
     tasks: list[dict] = []
     for name in sorted(tree.skills):
-        tasks.extend(_compile_tasks(tree, plugin_name, name))
+        tasks.extend(_compile_tasks(tree, plugin_name, tree.skills[name]))
+    for name in sorted(tree.units):
+        tasks.extend(_compile_tasks(tree, plugin_name, tree.units[name]))
     doc = {
         "apiVersion": API_VERSION,
         "compiler": {"name": "runwhen-capability", "version": sdk_version or __version__},
@@ -122,6 +130,13 @@ def compile_tree(
     }
     if tree.agents:
         doc["agents"] = {name: _compile_agent(tree, name) for name in sorted(tree.agents)}
+    events = {
+        unit.dir.split("/", 1)[1]: _compile_event(unit)
+        for unit in tree.units.values()
+        if unit.kind == "event"
+    }
+    if events:
+        doc["events"] = dict(sorted(events.items()))
     check("compiled-plugin", doc)
     return doc
 
@@ -149,9 +164,13 @@ def _compile_integration(tree: PluginTree) -> dict | None:
     out: dict[str, Any] = {"definition": copy.deepcopy(tree.integration)}
     permissions = tree.integration.get("permissions")
     if isinstance(permissions, dict) and isinstance(permissions.get("schema"), str):
-        out["permissionSchema"] = _json_file(tree, _integration_path(permissions["schema"]))
+        out["permissionSchema"] = _json_file(
+            tree, _integration_path(tree, "permissions", permissions["schema"])
+        )
+    if tree.connector_dir is not None:
+        out["dir"] = tree.connector_dir
     facet_schemas = {
-        facet["key"]: _json_file(tree, _integration_path(facet["schema"]))
+        facet["key"]: _json_file(tree, _integration_path(tree, "facets", facet["schema"]))
         for facet in tree.integration.get("facets") or []
     }
     if facet_schemas:
@@ -159,8 +178,11 @@ def _compile_integration(tree: PluginTree) -> dict | None:
     return out
 
 
-def _integration_path(ref: str) -> str:
-    return "integration/" + posixpath.normpath(ref)
+def _integration_path(tree: PluginTree, key: str, ref: str) -> str:
+    """Tree path of a file ref of the integration key `key`: relative to the folder of the
+    file the key came from (integration/ in the v1 layout)."""
+    source = tree.integration_sources.get(key, "integration/integration.yaml")
+    return source.rpartition("/")[0] + "/" + posixpath.normpath(ref)
 
 
 def _compile_skill(tree: PluginTree, name: str) -> dict:
@@ -186,14 +208,14 @@ def _credentials(value: Any) -> list[dict]:
     return [{"type": item} if isinstance(item, str) else copy.deepcopy(item) for item in items]
 
 
-def _compile_tasks(tree: PluginTree, plugin_name: str, skill_name: str) -> list[dict]:
-    skill = tree.skills[skill_name]
+def _compile_tasks(tree: PluginTree, plugin_name: str, skill: SkillTree) -> list[dict]:
+    skill_name = skill.name
     if skill.tasks is None:
         return []
     doc = skill.tasks
     defaults = doc.get("defaults") or {}
     runwhen = skill.frontmatter.get("runwhen") or {}
-    base = f"skills/{skill_name}/"
+    base = skill.base
     compiled = []
     for task in doc["tasks"]:
         script = base + posixpath.normpath(task["script"])
@@ -205,12 +227,16 @@ def _compile_tasks(tree: PluginTree, plugin_name: str, skill_name: str) -> list[
             "description": task["description"],
             "script": script,
         }
+        if skill.kind != "skill":
+            out["dir"] = skill.dir
         if "runtime" in doc:
             out["runtime"] = doc["runtime"]
         for key in ("role", "appliesTo"):
             if key in runwhen:
                 out[key] = copy.deepcopy(runwhen[key])
         out["readOnly"] = task["readOnly"]
+        if task.get("explore") is True:
+            out["explore"] = True
         for key in ("effects", "destructive"):
             if key in task:
                 out[key] = copy.deepcopy(task[key])
@@ -334,6 +360,22 @@ def _compile_agent(tree: PluginTree, name: str) -> dict:
     Substitution happens on the platform, when a user fills the params in."""
     files = {fname: data.decode("utf-8") for fname, data in tree.agents[name].files.items()}
     return {"files": files, "params": load_yaml(files["params.yaml"])}
+
+
+def _compile_event(unit: SkillTree) -> dict:
+    """One `events/<folder>/` for papi: event.yaml and tasks.yaml parsed, and the folder's
+    schemas/*.json parsed, keyed by their folder-relative path. Scripts, lib and tests are not
+    carried; the event's tasks are also in `tasks[]`."""
+    schemas = {
+        rel: json.loads(data)
+        for rel, data in sorted(unit.files.items())
+        if rel.startswith("schemas/") and rel.endswith(".json")
+    }
+    return {
+        "event": load_yaml(unit.files["event.yaml"].decode("utf-8")),
+        "tasks": copy.deepcopy(unit.tasks) if unit.tasks is not None else {},
+        "schemas": schemas,
+    }
 
 
 def _compile_rule(tree: PluginTree, stem: str) -> dict:

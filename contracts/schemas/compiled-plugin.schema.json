@@ -59,6 +59,11 @@
             "definition": {
               "$ref": "https://schemas.runwhen.com/integration/v1.json"
             },
+            "dir": {
+              "type": "string",
+              "pattern": "^connectors/[a-z0-9][a-z0-9-]*$",
+              "description": "v2 layout only: the connector folder that relative file refs of `definition` (auth method scripts) resolve against; omitted means integration/"
+            },
             "permissionSchema": {
               "type": "object"
             },
@@ -174,6 +179,13 @@
           },
           "appliesTo": {
             "$ref": "https://schemas.runwhen.com/common/v1.json#/$defs/appliesTo"
+          },
+          "dir": {
+            "$ref": "https://schemas.runwhen.com/common/v1.json#/$defs/taskDir"
+          },
+          "explore": {
+            "type": "boolean",
+            "description": "the agent's fallback task: must be readOnly; every run counts as a gap signal (D152)"
           },
           "readOnly": {
             "type": "boolean"
@@ -472,6 +484,36 @@
         "additionalProperties": false
       }
     },
+    "events": {
+      "type": "object",
+      "description": "The plugin's event folders (D165) for papi, by folder: events/<folder>/event.yaml and tasks.yaml parsed, and the folder's schemas/*.json parsed keyed by their folder-relative path. The event's tasks are also in tasks[].",
+      "propertyNames": {
+        "$ref": "https://schemas.runwhen.com/common/v1.json#/$defs/slug"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "event": {
+            "type": "object"
+          },
+          "tasks": {
+            "type": "object"
+          },
+          "schemas": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "object"
+            }
+          }
+        },
+        "required": [
+          "event",
+          "tasks",
+          "schemas"
+        ],
+        "additionalProperties": false
+      }
+    },
     "agents": {
       "type": "object",
       "description": "The plugin's agent templates (D149), by name: the three files of agents/<name>/ as authored, and params.yaml parsed.",
@@ -581,6 +623,13 @@
         },
         "appliesTo": {
           "$ref": "https://schemas.runwhen.com/common/v1.json#/$defs/appliesTo"
+        },
+        "dir": {
+          "$ref": "https://schemas.runwhen.com/common/v1.json#/$defs/taskDir"
+        },
+        "explore": {
+          "type": "boolean",
+          "description": "the agent's fallback task: must be readOnly; every run counts as a gap signal (D152)"
         },
         "readOnly": {
           "type": "boolean"

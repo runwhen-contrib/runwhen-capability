@@ -1,0 +1,5 @@
+facets:
+  - key: thingSummary
+    appliesTo: {types: [thing]}
+    schema: ./schemas/thing-summary.v1.json
+    populator: {kind: rollup, task: acme-base/discover, output: rollups, sources: [thing]}

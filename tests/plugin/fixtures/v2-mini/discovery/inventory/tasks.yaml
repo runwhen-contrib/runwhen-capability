@@ -1,0 +1,14 @@
+apiVersion: runwhen.com/tasks/v1
+runtime: demo@1
+defaults: { credentials: demo/token }
+tasks:
+  - name: discover
+    title: Discover widgets
+    description: Enumerates widgets and syncs them to the platform.
+    script: scripts/discover.py
+    readOnly: true
+    credentials: [demo/token, runwhen/sync]
+    permissions:
+      - { scopes: [read], resource: widgets }
+    outputs:
+      summary: { kind: rw.discovery.summary.v1 }

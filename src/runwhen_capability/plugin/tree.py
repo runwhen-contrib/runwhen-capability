@@ -17,10 +17,21 @@ Loader diagnostics (all severity "error", `file` is the tree-relative path):
   control character, not NFC, too long, case collision).
 - E_DUPLICATE_KEY -- a top-level integration key in more than one of
   integration/{integration,types,facets,dependencies}.yaml.
+- E_LAYOUT_MIXED / E_LAYOUT -- the v2 layout (connectors/, discovery/, events/,
+  templates/agents/; see layout.py) is mixed with the v1 one (integration/, agents/), or one
+  of its folders breaks a rule of its own (a name that is not a slug, a missing
+  connector.yaml, more than one connector, ...).
 
 Authoring state is dropped silently and never reaches `files`: the root `tests/`,
-`runwhen.lock` and `.runwhen/`, and each skill's `tests/` (recorded fixtures, dev-only:
-`rwtask test` reads them from the plugin directory; archive.md section 2).
+`runwhen.lock` and `.runwhen/`, and the `tests/` of each skill, connector, discovery and
+event folder (recorded fixtures, dev-only: `rwtask test` reads them from the plugin
+directory; archive.md section 2).
+
+A plugin has one of two layouts. v1 is `integration/` + `agents/`; v2 is `connectors/`,
+`discovery/`, `events/` and `templates/agents/`. The loader folds v2 into the v1 in-memory
+shape (`layout.py`), so validate and compile keep one set of rules: the integration keys come
+from connector.yaml / discovery.yaml / types.yaml / attributes.yaml / relationships.yaml, and
+each folder's tasks are a `SkillTree` in `PluginTree.units` (never in `skills`).
 
 Parsing goes only through `contracts.load_yaml` / `split_frontmatter`, so every
 file is YAML 1.2.
@@ -32,7 +43,7 @@ import os
 import re
 import stat
 from collections.abc import Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -58,12 +69,24 @@ LOCK_FILE = "runwhen.lock"
 _ROOT_FILES = frozenset({"plugin.yaml", "README.md", "LICENSE", "CHANGELOG.md", "connections.yaml"})
 _SKILL_FILES = frozenset({"SKILL.md", "tasks.yaml"})
 _SKILL_DIRS = frozenset({"scripts", "lib", "schemas", "references", "assets", "tests"})
-_EVENT_FILES = frozenset({"event.yaml", "tasks.yaml"})
-_EVENT_DIRS = frozenset({"scripts", "lib", "schemas"})
+# The v2 folders (layout.py): <head>/<name>/<file or dir>.
+V2_FILES = {
+    "connectors": frozenset({"connector.yaml", "tasks.yaml"}),
+    "discovery": frozenset(
+        {"discovery.yaml", "tasks.yaml", "types.yaml", "attributes.yaml", "relationships.yaml"}
+    ),
+    "events": frozenset({"event.yaml", "tasks.yaml"}),
+}
+V2_DIRS = {
+    "connectors": frozenset({"scripts", "lib", "auth", "schemas", "tests"}),
+    "discovery": frozenset({"scripts", "lib", "schemas", "tests"}),
+    "events": frozenset({"scripts", "lib", "schemas", "tests"}),
+}
+TEMPLATE_AGENTS = "templates/agents"
 _INTEGRATION_DIRS = frozenset({"schemas", "auth"})
 # agents/<name>/: a plugin's agent template (D149). The name is checked by the validator.
 AGENT_FILES = ("agent.md", "subscriptions.yaml", "params.yaml")
-_SKILL_DIR_REL = re.compile(r"skills/[^/]+/")
+_SKILL_DIR_REL = re.compile(r"(skills|connectors|discovery|events)/[^/]+/")
 
 
 @dataclass(frozen=True)
@@ -77,6 +100,15 @@ class SkillTree:
     body: str
     tasks: dict | None
     files: dict[str, bytes] = field(default_factory=dict)
+    # "skill", or "connector" / "discovery" / "event" for a v2 folder (a unit, see layout.py):
+    # the latter has no SKILL.md, and `name` is `<kind>-<folder>` so it cannot clash with a skill.
+    kind: str = "skill"
+    dir: str = ""  # plugin-root folder; "" means skills/<name>
+
+    @property
+    def base(self) -> str:
+        """The folder as a path prefix: `skills/<name>/`, `connectors/<name>/`, ..."""
+        return (self.dir or f"skills/{self.name}") + "/"
 
 
 @dataclass(frozen=True)
@@ -87,6 +119,11 @@ class AgentTemplateTree:
 
     name: str
     files: dict[str, bytes] = field(default_factory=dict)
+    dir: str = ""  # "" means agents/<name>; templates/agents/<name> in the v2 layout
+
+    @property
+    def base(self) -> str:
+        return (self.dir or f"agents/{self.name}") + "/"
 
 
 @dataclass(frozen=True)
@@ -106,6 +143,13 @@ class PluginTree:
     files: dict[str, bytes] = field(default_factory=dict)
     executable: frozenset[str] = frozenset()
     diagnostics: list[Diagnostic] = field(default_factory=list)
+    # v2 layout (layout.py). `units` are the connector/discovery/event folders keyed by
+    # `<kind>-<folder>`; `entry_point_files` says which file each `entryPoints` key came from;
+    # `connector_dir` is the folder of the one connector.
+    layout: str = "v1"
+    units: dict[str, SkillTree] = field(default_factory=dict)
+    entry_point_files: dict[str, str] = field(default_factory=dict)
+    connector_dir: str | None = None
 
 
 def _diag(code: str, file: str | None, message: str, *, path: str | None = None, line=None):
@@ -128,10 +172,12 @@ def layout_allows(path: str) -> bool:
         return len(parts) > 3 and parts[2] in _SKILL_DIRS
     if head == "agents":
         return len(parts) == 3 and parts[2] in AGENT_FILES
-    if head == "events":  # events/<name>/ (D165): event.yaml, tasks.yaml, scripts/ lib/ schemas/
+    if head in V2_FILES:
         if len(parts) == 3:
-            return parts[2] in _EVENT_FILES
-        return len(parts) > 3 and parts[2] in _EVENT_DIRS
+            return parts[2] in V2_FILES[head]
+        return len(parts) > 3 and parts[2] in V2_DIRS[head]
+    if head == "templates":
+        return len(parts) == 4 and parts[1] == "agents" and parts[3] in AGENT_FILES
     if head in ("rules", "knowledge"):
         return len(parts) == 2 and parts[1].endswith(".md") and len(parts[1]) > 3
     return False
@@ -187,7 +233,7 @@ def _is_excluded(parts: list[str]) -> bool:
     read by `rwtask test` from the plugin directory and never packaged)."""
     if parts[0] in ("tests", ".runwhen") and len(parts) > 1:
         return True
-    return len(parts) > 3 and parts[0] == "skills" and parts[2] == "tests"
+    return len(parts) > 3 and parts[0] in ("skills", *V2_FILES) and parts[2] == "tests"
 
 
 def load_entries(entries: Iterable[TreeEntry]) -> PluginTree:
@@ -270,6 +316,14 @@ def load_entries(entries: Iterable[TreeEntry]) -> PluginTree:
             agent_files.setdefault(parts[1], {})[parts[2]] = data
     agents = {name: AgentTemplateTree(name, agent_files[name]) for name in sorted(agent_files)}
 
+    from .layout import fold_v2  # layout imports this module
+
+    v2 = fold_v2(files, plugin, diags)
+    if v2.integration is not None:
+        integration, sources = v2.integration, v2.sources
+    if v2.agents and not agents:
+        agents = v2.agents
+
     return PluginTree(
         plugin=plugin,
         integration=integration,
@@ -281,6 +335,13 @@ def load_entries(entries: Iterable[TreeEntry]) -> PluginTree:
         files=files,
         executable=frozenset(executable),
         diagnostics=diags,
+        # events/ beside a legacy integration/ keeps it v1: no synthesised root, roles still apply
+        layout="v2"
+        if v2.present and not any(p.startswith("integration/") for p in files)
+        else "v1",
+        units=v2.units,
+        entry_point_files=v2.entry_point_files,
+        connector_dir=v2.connector_dir,
     )
 
 
@@ -377,15 +438,4 @@ def load_skill_dir(path: Path) -> PluginTree:
 def _with_leading(tree: PluginTree, diags: list[Diagnostic]) -> PluginTree:
     if not diags:
         return tree
-    return PluginTree(
-        plugin=tree.plugin,
-        integration=tree.integration,
-        integration_sources=tree.integration_sources,
-        skills=tree.skills,
-        rules=tree.rules,
-        knowledge=tree.knowledge,
-        agents=tree.agents,
-        files=tree.files,
-        executable=tree.executable,
-        diagnostics=diags + tree.diagnostics,
-    )
+    return replace(tree, diagnostics=diags + tree.diagnostics)

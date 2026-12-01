@@ -35,6 +35,11 @@
       "pattern": "^[a-z0-9]+(-[a-z0-9]+)*/[a-z0-9]+([.-][a-z0-9]+)*$",
       "description": "<integration>/<type>"
     },
+    "appliesToType": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*(/[a-z0-9]+([.-][a-z0-9]+)*)?$",
+      "description": "<integration>/<type>, or a bare <integration> (D160: an alias for <integration>/connection)"
+    },
     "typeRef": {
       "type": "string",
       "pattern": "^([a-z0-9]+(-[a-z0-9]+)*/)?[a-z0-9]+([.-][a-z0-9]+)*$",
@@ -83,6 +88,12 @@
       "type": "string",
       "pattern": "^[a-z0-9]+(-[a-z0-9]+)*/[a-z0-9]+(-[a-z0-9]+)*$",
       "description": "<skill>/<task> inside one plugin"
+    },
+    "taskDir": {
+      "type": "string",
+      "pattern": "^(skills|connectors|discovery|events)/[a-z0-9][a-z0-9-]*$",
+      "maxLength": 80,
+      "description": "plugin-root folder of a task's tasks.yaml, scripts/ and lib/; omitted for a skill task means skills/<skill>"
     },
     "fullTaskRef": {
       "type": "string",
@@ -215,7 +226,7 @@
         "types": {
           "type": "array",
           "items": {
-            "$ref": "https://schemas.runwhen.com/common/v1.json#/$defs/qualifiedType"
+            "$ref": "https://schemas.runwhen.com/common/v1.json#/$defs/appliesToType"
           },
           "minItems": 1,
           "uniqueItems": true

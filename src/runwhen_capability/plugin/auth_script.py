@@ -96,11 +96,15 @@ class AuthResult:
     secrets: list[str] = field(default_factory=list)
 
 
+_CONNECTOR_SCRIPT = re.compile(r"connectors/[a-z0-9]+(-[a-z0-9]+)*/")
+
+
 def script_archive_path(rel: str) -> str:
-    """The path in the integration's archive of a plan's `method.script.path`, which is
-    relative to `integration/` (CONTRACTS.md "Integration"). AuthScriptError(invalid_input)
-    for an absolute path, `..`, an empty part, a backslash or a NUL: nothing outside
-    `integration/` is ever run."""
+    """The path in the plugin's archive of a plan's `method.script.path`: a v2 connector's
+    script is plugin-root relative (`connectors/<name>/auth/<file>`) and is used as it is;
+    any other path is relative to `integration/` (CONTRACTS.md "Integration").
+    AuthScriptError(invalid_input) for an absolute path, `..`, an empty part, a backslash or a
+    NUL: nothing outside `integration/` or `connectors/<name>/` is ever run."""
     posix = PurePosixPath(rel)
     if (
         not isinstance(rel, str)
@@ -111,8 +115,11 @@ def script_archive_path(rel: str) -> str:
         or any(part in ("", ".", "..") for part in rel.split("/"))
     ):
         raise AuthScriptError(
-            "invalid_input", f"auth script path {rel!r} is not a path inside integration/"
+            "invalid_input",
+            f"auth script path {rel!r} is not a path inside integration/ or connectors/<name>/",
         )
+    if _CONNECTOR_SCRIPT.match(rel):
+        return rel
     return f"{INTEGRATION_DIR}/{rel}"
 
 

@@ -19,6 +19,8 @@
     rwtask compile <plugin-dir> [--out DIR] [--with SPEC ...]
     rwtask pull [--plugin-dir DIR] [--from SOURCE | --registry URL] [--frozen] [name[@range] ...]
     rwtask upconvert <src-dir> --into <skills-dir> [--name NAME] [--force]
+    rwtask new <connector|discovery|event|skill> <name> [--from CONNECTOR] [--plugin-dir DIR]
+    rwtask upconvert --layout v2 <plugin-dir> (--out <dir> | --in-place)
 
 See serve.py, run_local.py, label.py, schemas.py, gitops.py, port/ and upconvert/.
 """
@@ -496,14 +498,53 @@ def _build_parser() -> argparse.ArgumentParser:
         "src_dir", help="the classic capability directory (capability.yaml or manifest.yaml)"
     )
     upconvert_p.add_argument(
-        "--into", required=True, help="the skills directory; writes <into>/<name>/"
+        "--into", default=None, help="the skills directory; writes <into>/<name>/ (classic layout)"
     )
     upconvert_p.add_argument("--name", default=None, help="the skill name; default: the source's")
     upconvert_p.add_argument(
         "--force", action="store_true", help="replace <into>/<name>/ if it already exists"
     )
+    upconvert_p.add_argument(
+        "--layout",
+        choices=("classic", "v2"),
+        default="classic",
+        help="classic (default): a classic capability -> a V13 skill, see --into. v2: <src_dir> is "
+        "a plugin directory; split integration/ and mixed skills into connectors/, discovery/, "
+        "events/ and templates/agents/ (needs --out or --in-place)",
+    )
+    upconvert_p.add_argument("--out", default=None, help="--layout v2: write the plugin here")
+    upconvert_p.add_argument(
+        "--in-place", action="store_true", help="--layout v2: convert src_dir itself"
+    )
+
+    new_p = sub.add_parser(
+        "new",
+        help="scaffold a connector, discovery, event or skill in the v2 layout",
+    )
+    new_p.add_argument("kind", choices=("connector", "discovery", "event", "skill"))
+    new_p.add_argument("name", help="the item's name (its folder under connectors/, ...)")
+    new_p.add_argument(
+        "--from",
+        dest="from_connector",
+        default=None,
+        metavar="CONNECTOR",
+        help="the connector the item belongs to; copies connectors/<CONNECTOR>/lib/ into it",
+    )
+    new_p.add_argument("--plugin-dir", default=".", metavar="DIR", help="default: .")
 
     return parser
+
+
+def _new(args: argparse.Namespace) -> int:
+    from .scaffold import ScaffoldError, scaffold
+
+    try:
+        target = scaffold(args.kind, args.name, Path(args.plugin_dir), args.from_connector)
+    except ScaffoldError as exc:
+        print(f"rwtask new: {exc}", file=sys.stderr)
+        return 1
+    print(f"rwtask new: wrote {target}")
+    return 0
 
 
 def _pull(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
@@ -624,8 +665,44 @@ def _pull(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
     return 0
 
 
+def _upconvert_v2(args: argparse.Namespace) -> int:
+    from .upconvert import UpconvertError
+    from .upconvert.to_v2 import upconvert_to_v2_dir
+
+    who = "rwtask upconvert"
+    if bool(args.out) == bool(args.in_place):
+        print(f"{who}: --layout v2 needs exactly one of --out DIR and --in-place", file=sys.stderr)
+        return 2
+    if args.into or args.name or args.force:
+        print(f"{who}: --into, --name and --force are for the classic layout", file=sys.stderr)
+        return 2
+    try:
+        result = upconvert_to_v2_dir(Path(args.src_dir), Path(args.out) if args.out else None)
+    except UpconvertError as exc:
+        print(f"{who}: {exc}", file=sys.stderr)
+        return 1
+    if not result.changed:
+        print(f"{who}: {args.src_dir} is already in the v2 layout; nothing to do", file=sys.stderr)
+        return 0
+    for note in result.notes:
+        print(f"  {note}")
+    for warning in result.warnings:
+        print(f"warning: {warning}", file=sys.stderr)
+    if result.refs:
+        print("task references (provisional ref scheme):")
+        for old, new in result.refs.items():
+            print(f"  {old} -> {new}")
+    return 0
+
+
 def _upconvert(args: argparse.Namespace) -> int:
     import shutil
+
+    if args.layout == "v2":
+        return _upconvert_v2(args)
+    if not args.into:
+        print("rwtask upconvert: --into is required (or --layout v2)", file=sys.stderr)
+        return 2
 
     from .plugin import load_skill_dir, validate_tree
     from .upconvert import UpconvertError, upconvert_dir, write_result
@@ -1000,13 +1077,22 @@ def _v13_test_flags(args: argparse.Namespace) -> bool:
 
 def _is_v13_test(args: argparse.Namespace) -> bool:
     """`rwtask test <skill>[/<task>]`: any V13 flag, or the first path segment names a
-    skill under `<plugin-dir>/skills/`, or the positional has a `/` and is not an existing
-    directory (a classic `rwtask test path/to/capabilities` keeps working)."""
+    skill under `<plugin-dir>/skills/` (or a v2 unit `<kind>-<folder>`), or the positional has
+    a `/` and is not an existing directory (a classic `rwtask test path/to/capabilities` keeps
+    working)."""
+    from .plugin.layout import UNIT_KINDS
+
     if _v13_test_flags(args):
         return True
     target = args.dir.split(":", 1)[-1]
-    if (Path(args.plugin_dir or ".") / "skills" / target.split("/", 1)[0]).is_dir():
+    plugin_dir = Path(args.plugin_dir or ".")
+    first = target.split("/", 1)[0]
+    if (plugin_dir / "skills" / first).is_dir():
         return True
+    for head, kind in UNIT_KINDS.items():
+        folder = first.removeprefix(f"{kind}-")
+        if folder != first and folder and (plugin_dir / head / folder).is_dir():
+            return True
     return "/" in args.dir and not Path(args.dir).is_dir()
 
 
@@ -1031,6 +1117,7 @@ def _test_v13(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
         ]
         if used:
             parser.error(f"{', '.join(used)} only apply with --record")
+    from .plugin.layout import task_dir
     from .plugin.shims import DEFAULT_SHIMS, check_tool_name
 
     try:
@@ -1057,7 +1144,8 @@ def _test_v13(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
             file=sys.stderr,
         )
         return 2
-    tests_root = directory / "skills" / skill / "tests"
+    # skills/<skill>/tests, or a v2 unit's own folder (connectors/<n>/tests, ...)
+    tests_root = directory / task_dir(next(iter(skill_tasks.values()))) / "tests"
     if args.record:
         task = skill_tasks.get(task_name)
         if task is None:
@@ -1593,6 +1681,9 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "upconvert":
         return _upconvert(args)
+
+    if args.command == "new":
+        return _new(args)
 
     if args.command == "pull":
         return _pull(parser, args)

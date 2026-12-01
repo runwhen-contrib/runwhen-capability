@@ -1,0 +1,3 @@
+types:
+  workspace: { root: true, rootKey: id, plural: workspaces }
+  thing: { parent: workspace, plural: things }

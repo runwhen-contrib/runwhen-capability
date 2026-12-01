@@ -1,0 +1,7 @@
+facets:
+  - key: widgetSize
+    title: Size
+    appliesTo: { types: [widget] }
+    populator: { kind: rollup, task: discover, output: sizes }
+    volatility: state
+    schema: ./schemas/widgetSize.v1.json

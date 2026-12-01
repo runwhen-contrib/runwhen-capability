@@ -27,6 +27,7 @@ from relay_server import Response
 from runwhen_capability.contracts import TreeEntry, archive, archive_sha256
 from runwhen_capability.contracts import validate as validate_contract
 from runwhen_capability.plugin import compile_tree, load_dir
+from runwhen_capability.plugin.auth_script import AuthScriptError, script_archive_path
 from runwhen_capability.plugin.lease import run_lease
 from runwhen_capability.relay import RelayClient
 from runwhen_capability.serve import serve
@@ -138,9 +139,9 @@ def harness(tmp_path, monkeypatch):
         cache_dir = cache
         scope = tmp_path / "scope"
 
-        def install(self, extra=None) -> dict:
+        def install(self, extra=None, root=None) -> dict:
             """The auth archive in the cache; its `{sha256, size}` for a plan."""
-            data = integration_archive(extra)
+            data = integration_archive(extra, root)
             sha = archive_sha256(data)
             (cache / f"{sha.removeprefix('sha256:')}.tar").write_bytes(data)
             return {"sha256": sha, "size": len(data)}
@@ -794,3 +795,52 @@ def test_served_end_to_end_both_archives_come_from_the_relay(
     ]
     harness.assert_clean()
     assert not (tmp_path / "work" / "scope-1").exists()
+
+
+# -- a v2 connector script: plugin-root path, run by archive reference (D158) --------------
+
+V2_AUTH = "connectors/kubernetes/auth"
+
+
+def test_a_v2_connector_script_runs_from_the_archive(harness, monkeypatch):
+    for name, value in HOST_ONLY.items():
+        monkeypatch.setenv(name, value)
+    info = harness.install(root={f"{V2_AUTH}/gke.sh": SCRIPTS["auth/fake.sh"]})
+    envelope = harness.run(
+        [file_plan(f"{V2_AUTH}/gke.sh", archive_info=info)], materialized=[REFERENCE]
+    )
+    assert envelope["status"] == "ok", envelope["errors"]
+    assert harness.marker.read_text() == "ran"
+    harness.assert_clean()
+
+
+def test_a_v2_script_imports_a_sibling_in_its_auth_folder(harness):
+    root = {
+        f"{V2_AUTH}/_common.py": 'SUFFIX = "-from-common"\n',
+        f"{V2_AUTH}/login.py": (
+            "import os\nimport pathlib\n\nfrom _common import SUFFIX\n\n"
+            'password = pathlib.Path(os.environ["RW_AUTH_REF_DIR"], "value").read_text().strip()\n'
+            'with open(os.environ["RW_AUTH_OUT_ENV"], "w") as out:\n'
+            '    out.write("PGUSER=" + os.environ["RW_AUTH_INPUT_DB_USER"] + SUFFIX + "\\n")\n'
+            '    out.write("PGPASSWORD=" + password + "\\n")\n'
+        ),
+    }
+    info = harness.install(root=root)
+    envelope = harness.run(
+        [env_plan(f"{V2_AUTH}/login.py", archive_info=info)], materialized=[ENV_REFERENCE]
+    )
+    assert envelope["status"] == "ok", envelope["errors"]
+    assert harness.marker.read_text() == "ran"
+
+
+@pytest.mark.parametrize("path", ["connectors/../x", "connectors/a/../../x"])
+def test_a_connectors_path_that_climbs_out_is_rejected(path):
+    with pytest.raises(AuthScriptError) as exc:
+        script_archive_path(path)
+    assert exc.value.code == "invalid_input"
+
+
+def test_script_archive_path_keeps_both_forms():
+    assert script_archive_path("auth/x.py") == "integration/auth/x.py"
+    assert script_archive_path("connectors/k8s/auth/x.py") == "connectors/k8s/auth/x.py"
+    assert script_archive_path("connectors/K8s/auth/x.py") == "integration/connectors/K8s/auth/x.py"

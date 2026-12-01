@@ -58,6 +58,14 @@ class QualifiedType(RootModel[str]):
     )
 
 
+class AppliesToType(RootModel[str]):
+    root: str = Field(
+        ...,
+        description="<integration>/<type>, or a bare <integration> (D160: an alias for <integration>/connection)",
+        pattern="^[a-z0-9]+(-[a-z0-9]+)*(/[a-z0-9]+([.-][a-z0-9]+)*)?$",
+    )
+
+
 class TypeRef(RootModel[str]):
     root: str = Field(
         ...,
@@ -114,6 +122,15 @@ class TaskRef(RootModel[str]):
         ...,
         description="<skill>/<task> inside one plugin",
         pattern="^[a-z0-9]+(-[a-z0-9]+)*/[a-z0-9]+(-[a-z0-9]+)*$",
+    )
+
+
+class TaskDir(RootModel[str]):
+    root: str = Field(
+        ...,
+        description="plugin-root folder of a task's tasks.yaml, scripts/ and lib/; omitted for a skill task means skills/<skill>",
+        max_length=80,
+        pattern="^(skills|connectors|discovery|events)/[a-z0-9][a-z0-9-]*$",
     )
 
 
@@ -213,7 +230,7 @@ class AppliesTo(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
     )
-    types: list[QualifiedType] = Field(..., min_length=1)
+    types: list[AppliesToType] = Field(..., min_length=1)
     labels: Labels | None = None
 
 

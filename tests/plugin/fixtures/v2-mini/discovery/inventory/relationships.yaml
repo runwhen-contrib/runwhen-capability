@@ -1,0 +1,7 @@
+rules:
+  - id: demo.widget-owns-widget
+    edgeType: owns
+    from: { types: [widget] }
+    to: { types: [widget] }
+    strategy: reference
+    params: { field: spec.parent }

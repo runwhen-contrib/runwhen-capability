@@ -1,0 +1,14 @@
+apiVersion: runwhen.com/tasks/v1
+runtime: demo@1
+defaults: { credentials: demo/token }
+tasks:
+  - name: poll
+    title: Poll widget changes
+    description: Returns the widgets that changed since the cursor.
+    script: scripts/poll.py
+    readOnly: true
+    inputs:
+      cursor: { type: string, required: false, description: Where the last poll stopped }
+    outputs:
+      events: { kind: rw.events.v1 }
+      nextCursor: { schema: "string" }

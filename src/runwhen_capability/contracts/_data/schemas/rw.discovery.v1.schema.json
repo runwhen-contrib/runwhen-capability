@@ -15,8 +15,7 @@
       "type": "array",
       "items": {
         "$ref": "#/$defs/itemsBatch"
-      },
-      "minItems": 1
+      }
     },
     "commit": {
       "$ref": "#/$defs/commit"

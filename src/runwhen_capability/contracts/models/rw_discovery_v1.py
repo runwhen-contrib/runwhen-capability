@@ -226,5 +226,5 @@ class DiscoverySync(BaseModel):
     )
     apiVersion: Literal["rw.discovery.v1"]
     open: Open
-    batches: list[ItemsBatch] = Field(..., min_length=1)
+    batches: list[ItemsBatch]
     commit: Commit

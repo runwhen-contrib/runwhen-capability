@@ -1,0 +1,2 @@
+types:
+  widget: { plural: widgets }

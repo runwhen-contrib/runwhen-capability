@@ -60,8 +60,9 @@ testpaths = ["tests"]
 line-length = 100
 target-version = "py312"
 # tests/fixtures/repo is deliberately "dirty" fixture data that static-check
-# tools are meant to flag -- not code we lint.
-extend-exclude = ["tests/fixtures/repo"]
+# tools are meant to flag -- not code we lint. tests/upconvert/fixtures are upconvert inputs whose exact
+# layout the tests assert (e.g. where the rw-compat block lands), so the formatter must not touch them.
+extend-exclude = ["tests/fixtures/repo", "tests/upconvert/fixtures"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP"]

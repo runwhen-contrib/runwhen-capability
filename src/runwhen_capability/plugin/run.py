@@ -97,6 +97,7 @@ from ..custom.manifest import (
 )
 from ..envelope import derive_envelope, errors_from_jsonl
 from ..reftime import check_aware, current_now, now_env
+from .layout import task_dir
 from .shims import SHIM_ENV_NAMES
 from .tree import PluginTree
 
@@ -696,6 +697,10 @@ def execute(
         return failed([_error("internal", f"{task['script']}: unsupported script type")])
     if spec.dry_run and not task.get("dryRun"):
         return failed([_error("invalid_input", "this task does not support dry run")])
+    try:
+        folder = task_dir(task)  # skills/<skill>, or the task's own `dir` (v2 layout)
+    except ValueError as exc:
+        return failed([_error("internal", str(exc))])
     inputs, input_errors = _resolve_inputs(task, spec.inputs)
     settings, setting_errors = _resolve_settings(task, spec.settings)
     if input_errors or setting_errors:
@@ -768,7 +773,7 @@ def execute(
                 tail_guard=redactor.longest,
                 log=log,
                 extra_env=env,
-                lib_dir=files_dir / "skills" / skill / "lib",
+                lib_dir=files_dir / folder / "lib",
                 home=Path(os.environ["HOME"]) if inherit_home and "HOME" in os.environ else None,
                 path_prepend=path_prepend,
                 shim_env=shim_env,

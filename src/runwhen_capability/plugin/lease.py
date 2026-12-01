@@ -386,6 +386,7 @@ def runspec_from_lease(
     task = {
         **{key: leased[key] for key in ("ref", "plugin", "version", "skill", "name", "hash")},
         "script": leased["script"],
+        **({"dir": leased["dir"]} if "dir" in leased else {}),
         "readOnly": leased["readOnly"],
         "dryRun": leased.get("dryRun", False),
         "outputs": copy.deepcopy(lease["outputs"]),
