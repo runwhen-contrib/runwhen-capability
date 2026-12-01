@@ -1,0 +1,6 @@
+# expect: /sources should be non-empty
+apiVersion: runwhen.com/event/v1
+connector: servicenow
+name: incident.assigned
+subject: incident
+sources: {}

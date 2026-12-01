@@ -259,7 +259,7 @@ class Secret(Enum):
     provided = "provided"
 
 
-class Type2(Enum):
+class Type4(Enum):
     hmac_sha256 = "hmac-sha256"
     bearer = "bearer"
 
@@ -273,7 +273,7 @@ class Scheme(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
     )
-    type: Type2
+    type: Type4
     signatureHeader: HeaderName | None = None
     encoding: Encoding | None = None
     prefix: str | None = Field(None, max_length=64, min_length=1)
@@ -293,7 +293,7 @@ class Webhook(BaseModel):
     recordRef: BodyPath | None = None
 
 
-class Type3(Enum):
+class Type5(Enum):
     choose = "choose"
     input = "input"
     secret = "secret"
@@ -312,7 +312,7 @@ class Step(BaseModel):
         extra="forbid",
     )
     id: common.Slug
-    type: Type3
+    type: Type5
     title: str | None = Field(None, max_length=128, min_length=1)
     when: StepWhen | None = None
     options: list[Option] | None = Field(None, max_length=20, min_length=1)

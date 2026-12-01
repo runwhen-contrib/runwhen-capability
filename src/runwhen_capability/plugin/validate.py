@@ -68,6 +68,13 @@ Semantic (errors unless noted)
   with anything but spaces, or opens with `{{{`; an unclosed `{{`; an `inputs.<x>`
   naming no declared input; an `answers.<x>` naming no earlier choose step (a secret is
   shown only through `secret.kind` / `secret.ref`).
+- E_EVENT, E_EVENT_TASK_UNKNOWN, E_EVENT_CONTRACT, E_EVENT_SCHEMA_MISSING -- an
+  `events/<n>/event.yaml` (D165): breaks event.schema.json; a source
+  names a task its folder's tasks.yaml lacks; a source task declares inputs/outputs that differ
+  from the source's fixed contract (events.py); the `payloadSchema` is not a file of the folder.
+  E_EVENT also when `connector` is not one of the plugin's `connectors/<n>/` folders (or, with
+  none, the legacy integration's `platform`), or the event name is taken by another
+  `events/<n>/` or an integration.yaml trigger.
 - E_TRIGGER_TASK_UNKNOWN -- a trigger's `poll` or `refetch` names a task this plugin
   does not have. E_TRIGGER -- a trigger breaks a rule of its own: a schedule delivery
   without a schedule (at least 60s) and a poll task, a webhook delivery without a
@@ -91,8 +98,9 @@ Semantic (errors unless noted)
   agent.md and subscriptions.yaml after `{{params.*}}` is replaced by a placeholder).
   E_AGENT_TEMPLATE_PARAM -- a `{{params.<x>}}` naming no declared param, a `{{params.`
   reference that is not of that form, or two params of one name. E_AGENT_TEMPLATE_TRIGGER --
-  a subscription's `trigger` that is not `{{params.<connection param>}}/<type>` of a trigger
-  of this plugin's integration.
+  a subscription's `event` / `trigger` that is not `{{params.<connection param>}}/<type>` of a
+  trigger or event of this plugin, or a `match` key that is not a `matchFields` name of the
+  plugin's `events/<n>/` event it names.
   E_AGENT_TEMPLATE_REF -- a `writes`, `writes_require_approval`, `filter`, `values_from` or
   `approvals` task of this plugin that it does not have (refs to other plugins and to the
   workspace are not checked).
@@ -114,20 +122,14 @@ place of `skills/<skill>/` and `integration/`. On top:
   makes the root `<connector>/connection`, synthesised; still accepted this release.
 - W_ROLE_DEPRECATED (warning) -- `runwhen.role` in a SKILL.md of a v2 plugin: the folder gives
   a task its role.
-- E_EVENT -- an `events/<n>/` that `runwhen_capability.events` refuses (`load_event_dir`), or
-  whose tasks break the fixed contract of their source (`check_event_tasks`).
-  E_EVENTS_UNAVAILABLE -- that module could not be imported, so events cannot be checked.
 """
 
 from __future__ import annotations
 
-import importlib
 import json
 import posixpath
 import re
-import tempfile
 from collections.abc import Iterable, Mapping
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import yaml
@@ -143,6 +145,7 @@ from ..contracts import (
 from ..contracts.plugin_schema import iter_schema_problems
 from ..custom.diagnostics import Diagnostic
 from ..custom.schema_notation import SchemaNotationError, compile_schema_notation
+from ..events import E_EVENT, EVENT_FILE, EventSpec, load_event_files
 from .semver import satisfies
 from .tree import (
     AGENT_FILES,
@@ -192,8 +195,6 @@ E_AGENT_TEMPLATE_TRIGGER = "E_AGENT_TEMPLATE_TRIGGER"
 E_AGENT_TEMPLATE_REF = "E_AGENT_TEMPLATE_REF"
 E_UNIT_NAME_CLASH = "E_UNIT_NAME_CLASH"
 E_TASK_EXPLORE_READONLY = "E_TASK_EXPLORE_READONLY"
-E_EVENT = "E_EVENT"
-E_EVENTS_UNAVAILABLE = "E_EVENTS_UNAVAILABLE"
 W_ROLE_DEPRECATED = "W_ROLE_DEPRECATED"
 W_ROOT_DEPRECATED = "W_ROOT_DEPRECATED"
 W_TRIGGER_EVENTS_OUTPUT = "W_TRIGGER_EVENTS_OUTPUT"
@@ -306,6 +307,7 @@ class _Validator:
         self.plugin = tree.plugin
         self.integration = tree.integration
         self.sources = tree.integration_sources
+        self._event_specs: dict[str, EventSpec] | None = None
         # Files whose content did not load: their documents are not checked again.
         self.broken = {
             d.file for d in tree.diagnostics if d.code in (E_YAML, E_SKILL_MD_MISSING) and d.file
@@ -393,10 +395,10 @@ class _Validator:
             self.check_skill(name)
         for name in sorted(tree.units):
             self.check_unit(name)
-        self.check_events()
         self.check_collection("rules", tree.rules, "rule-frontmatter")
         self.check_collection("knowledge", tree.knowledge, "knowledge-frontmatter")
         self.check_rule_budget()
+        self.check_events()
         self.check_agents()
         self.check_connections()
         return self.out
@@ -797,6 +799,102 @@ class _Validator:
             return f"{{{{{path}}}}} is only available in a trigger's setup"
         return f"{{{{{path}}}}} is not a known template variable"
 
+    # -- events (D165) ------------------------------------------------------------
+
+    def event_folders(self) -> dict[str, dict[str, bytes]]:
+        """`events/<name>/` of the tree: folder name -> its files by folder-relative path."""
+        folders: dict[str, dict[str, bytes]] = {}
+        for path, data in self.tree.files.items():
+            parts = path.split("/", 2)
+            if parts[0] == "events" and len(parts) == 3:
+                folders.setdefault(parts[1], {})[parts[2]] = data
+        return folders
+
+    def event_specs(self) -> dict[str, EventSpec]:
+        """Folder name -> the `EventSpec` of each `events/<n>/` whose event.yaml loads."""
+        if self._event_specs is None:
+            self._event_specs = {}
+            for folder, files in sorted(self.event_folders().items()):
+                spec, _ = load_event_files(files)
+                if spec is not None:
+                    self._event_specs[folder] = spec
+        return self._event_specs
+
+    def event_names(self) -> set[str]:
+        """The names the plugin's `events/<n>/event.yaml` files declare."""
+        return {spec.name for spec in self.event_specs().values()}
+
+    def event_connectors(self) -> tuple[set[str], str] | None:
+        """The connector names an event may declare, and how to say so; None skips the check.
+        `connectors/<n>/` folders when there are any, else the legacy integration's `platform`
+        (the name papi keys its connector by)."""
+        folders = {
+            parts[1]
+            for parts in (path.split("/", 2) for path in self.tree.files)
+            if parts[0] == "connectors" and len(parts) == 3
+        }
+        if folders:
+            return folders, f"one of the plugin's connectors/ folders {sorted(folders)}"
+        platform = _mapping(self.integration).get("platform")
+        if isinstance(platform, str) and platform:
+            return {platform}, f"the integration's platform {platform!r}"
+        return None
+
+    def check_events(self) -> None:
+        """Each `events/<n>/`: event.yaml against its schema (E_EVENT), the source tasks exist in
+        the folder's tasks.yaml (E_EVENT_TASK_UNKNOWN) and fit their fixed contracts
+        (E_EVENT_CONTRACT), the payloadSchema is a JSON object file (E_EVENT_SCHEMA_MISSING); the
+        connector is the plugin's and the name is not taken by another event or trigger (E_EVENT,
+        as papi's loader)."""
+        connectors = self.event_connectors()
+        triggers = _mapping(self.integration.get("triggers")) if self.integration else {}
+        named: dict[str, str] = {}
+        for folder, files in sorted(self.event_folders().items()):
+            base = f"events/{folder}/"
+            if base + EVENT_FILE in self.broken:
+                continue
+            spec, problems = load_event_files(files)
+            for p in problems:
+                self.add(p.code, base + p.file, p.path or None, p.message)
+            if spec is None:
+                continue
+            if connectors is not None and spec.connector.root not in connectors[0]:
+                self.add(
+                    E_EVENT,
+                    base + EVENT_FILE,
+                    "/connector",
+                    f"connector {spec.connector.root!r} must be {connectors[1]}",
+                )
+            if spec.name in triggers:
+                self.add(
+                    E_EVENT,
+                    base + EVENT_FILE,
+                    "/name",
+                    f"event {spec.name!r} is also a trigger of integration.yaml",
+                )
+            elif spec.name in named:
+                self.add(
+                    E_EVENT,
+                    base + EVENT_FILE,
+                    "/name",
+                    f"event {spec.name!r} is also defined in events/{named[spec.name]}/",
+                )
+            named.setdefault(spec.name, folder)
+            ref = spec.payloadSchema.root if spec.payloadSchema is not None else None
+            target = _resolve(base, ref) if ref else None
+            if target in self.tree.files:
+                self.check_json_object(base + EVENT_FILE, "/payloadSchema", target)
+            hook = spec.sources.webhook
+            if hook is not None and hook.setup is not None:
+                steps = [s.model_dump(mode="json", exclude_none=True) for s in hook.setup.steps]
+                self.check_steps(
+                    base + EVENT_FILE,
+                    "/sources/webhook/setup/steps",
+                    steps,
+                    self.all_auth_inputs() if self.integration else {},
+                    trigger=True,
+                )
+
     def check_triggers(self) -> None:
         file = self.key_file("triggers")
         tasks = self.task_names()
@@ -1159,47 +1257,6 @@ class _Validator:
         if unit.tasks is not None:
             self.check_tasks(name, unit)
         self.check_tests_not_read(name, unit)
-
-    def check_events(self) -> None:
-        """Each `events/<n>/` through `runwhen_capability.events` (agent-package): its
-        `load_event_dir` reads the folder and `check_event_tasks` checks the folder's tasks
-        against the fixed contract of the sources it backs. Imported here, not at the top:
-        the module ships with the event seam."""
-        for name in sorted(self.tree.units):
-            unit = self.tree.units[name]
-            if unit.kind != "event":
-                continue
-            base = unit.base
-            try:
-                events = importlib.import_module("runwhen_capability.events")
-            except ImportError as exc:
-                self.add(
-                    E_EVENTS_UNAVAILABLE,
-                    base,
-                    None,
-                    f"events cannot be checked: runwhen_capability.events is unavailable ({exc})",
-                )
-                continue
-            if "event.yaml" not in unit.files:
-                self.add(E_EVENT, base + "event.yaml", None, "an event folder needs an event.yaml")
-                continue
-            tasks_doc = unit.tasks if isinstance(unit.tasks, dict) else {}
-            try:
-                with tempfile.TemporaryDirectory(prefix="rw-event-") as tmp:
-                    folder = Path(tmp) / base.rstrip("/").rpartition("/")[2]
-                    for rel, data in unit.files.items():
-                        target = folder / rel
-                        target.parent.mkdir(parents=True, exist_ok=True)
-                        target.write_bytes(data)
-                    spec = events.load_event_dir(folder)
-                problems = list(events.check_event_tasks(spec, tasks_doc))
-            except Exception as exc:  # noqa: BLE001 - EventDefinitionError, or a bug in the seam
-                where = getattr(exc, "path", None)
-                message = getattr(exc, "message", None) or str(exc)
-                self.add(E_EVENT, base + str(where) if where else base, None, message)
-                continue
-            for problem in problems:
-                self.add(E_EVENT, base + "tasks.yaml", None, str(problem))
 
     def check_tests_not_read(self, name: str, skill) -> None:
         for path, data in sorted(skill.files.items()):
@@ -1708,25 +1765,6 @@ class _Validator:
             for i, ref in enumerate(_sequence(frontmatter.get(key))):
                 self.check_task_ref(E_AGENT_TEMPLATE_REF, file, _pointer(key, i), ref)
 
-    def event_names(self) -> set[str]:
-        """The names of the v2 layout's events: `name` in each `events/<n>/event.yaml`, or the
-        name in its `legacy:` block."""
-        names: set[str] = set()
-        for unit in self.tree.units.values():
-            data = unit.files.get("event.yaml") if unit.kind == "event" else None
-            if data is None:
-                continue
-            try:
-                doc = _mapping(load_yaml(data.decode("utf-8")))
-            except (yaml.YAMLError, ValueError, RecursionError, UnicodeDecodeError):
-                continue
-            legacy = _mapping(doc.get("legacy"))
-            for value in (doc.get("name"), legacy.get("name"), legacy.get("trigger")):
-                if isinstance(value, str):
-                    names.add(value)
-                    break
-        return names
-
     def check_agent_subscriptions(
         self, file: str, data: bytes, declared: dict[str, str] | None
     ) -> None:
@@ -1736,20 +1774,15 @@ class _Validator:
         except (yaml.YAMLError, ValueError, RecursionError) as exc:
             self.add(E_YAML, file, None, f"not valid YAML 1.2: {exc}")
             return
-        # `event:` is the v2 key of a subscription's event; the schema still says `trigger:`
-        doc = (
-            [
-                {("trigger" if k == "event" and "trigger" not in i else k): v for k, v in i.items()}
-                if isinstance(i, dict)
-                else i
-                for i in _sequence(doc)
-            ]
-            if isinstance(doc, list)
-            else doc
-        )
         self.schema("agent-subscriptions", doc, file)
-        triggers = set(_mapping(self.integration.get("triggers")) if self.integration else {})
-        triggers |= self.event_names()
+        triggers = _mapping(self.integration.get("triggers")) if self.integration else {}
+        known = set(triggers) | self.event_names()
+        # The plugin's own events/ events (not legacy triggers): `match` keys are matchFields.
+        match_fields = {
+            spec.name: set(spec.matchFields or {})
+            for spec in self.event_specs().values()
+            if spec.name not in triggers
+        }
         for i, item in enumerate(_sequence(doc)):
             item = _mapping(item)
             flt = item.get("filter")
@@ -1759,10 +1792,11 @@ class _Validator:
                 )
             else:
                 self.check_task_ref(E_AGENT_TEMPLATE_REF, file, _pointer(i, "filter"), flt)
-            ref = item.get("trigger")
+            key = "event" if "event" in item else "trigger"
+            ref = item.get(key)
             if not isinstance(ref, str):
                 continue
-            where = _pointer(i, "trigger")
+            where = _pointer(i, key)
             connection, _, trigger_type = ref.partition("/")
             if connection != _CONNECTION_PLACEHOLDER:
                 self.add(
@@ -1772,13 +1806,24 @@ class _Validator:
                     f"trigger {ref!r} must be {{{{params.<connection param>}}}}/<trigger type>, "
                     "with the template's connection param as the connection",
                 )
-            elif trigger_type not in triggers:
+            elif trigger_type not in known:
                 self.add(
                     E_AGENT_TEMPLATE_TRIGGER,
                     file,
                     where,
-                    f"trigger type {trigger_type!r} is not a trigger of this plugin's integration",
+                    f"trigger type {trigger_type!r} is not a trigger or event of this plugin",
                 )
+            elif trigger_type in match_fields:
+                declared_fields = match_fields[trigger_type]
+                for field in _mapping(item.get("match")):
+                    if field not in declared_fields:
+                        self.add(
+                            E_AGENT_TEMPLATE_TRIGGER,
+                            file,
+                            _pointer(i, "match", field),
+                            f"match key {field!r} is not a matchFields name of event "
+                            f"{trigger_type!r} {sorted(declared_fields)}",
+                        )
 
     def check_connections(self) -> None:
         data = self.tree.files.get("connections.yaml")

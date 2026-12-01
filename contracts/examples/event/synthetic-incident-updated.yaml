@@ -1,0 +1,12 @@
+# source: synthetic (notes 15 section 11, D165); a webhook source with a re-fetch
+apiVersion: runwhen.com/event/v1
+connector: servicenow
+name: incident.updated
+subject: incident
+payloadSchema: ./schemas/incident.v1.json
+sources:
+  webhook:
+    auth: {type: bearer, secret: generated}
+    ref: sys_id
+    task: get-incident
+followUps: true

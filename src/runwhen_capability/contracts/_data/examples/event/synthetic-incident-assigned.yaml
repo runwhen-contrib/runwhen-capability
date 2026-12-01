@@ -1,0 +1,13 @@
+# source: synthetic (notes 15 section 11, D165); a poll source with matchFields
+apiVersion: runwhen.com/event/v1
+connector: servicenow
+name: incident.assigned
+title: Incident assigned to a group
+subject: incident
+payloadSchema: ./schemas/incident.v1.json
+matchFields:
+  assignment_group: {path: assignment_group.name, type: string}
+  priority: {path: priority, type: integer}
+sources:
+  poll: {task: poll-assigned, every: 1m}
+followUps: true

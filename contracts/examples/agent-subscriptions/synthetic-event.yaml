@@ -1,0 +1,4 @@
+# source: synthetic (D165); event: is the primary key
+- event: servicenow-prod/incident.assigned
+  match: { assignment_group: [DB-Ops, CB-L2] }
+  mode: workspace.unattended

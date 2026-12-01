@@ -628,7 +628,41 @@ Additive: no route, field or schema was removed, and every document that validat
 | V7-1 | Registry problem code `E_BAD_REQUEST` (lane D, plugin-registry#13 @7211d78; `registry-api.openapi.yaml` copied verbatim): a request parameter or body that is malformed, not a plugin or snapshot problem. It is 422 for request validation and route-level parameter checks (the `:draft` `branch` and `message`, a malformed `expectedSha256`), and 400 or 416 for a malformed or unsatisfiable `Range` on blob and archive GETs. Before v7 these carried `E_UNAVAILABLE`, and a bad `:draft` branch carried `E_INVALID_PLUGIN`. Path-parameter errors stay 404 `E_NOT_FOUND`; `E_INVALID_PLUGIN`, `E_INVALID_SNAPSHOT` and `E_UNAVAILABLE` keep their meanings. | B (papi's registry client passes 4xx codes through; nothing keys on `E_UNAVAILABLE`, checked by lane D), D (server, shipped) |
 | V7-2 | Runner attempt token, S20 (runner ↔ executor wire; behaviour, not a schema). The `POST /v1/tasks/next` 200 body may carry `dispatch`, a decimal uint64 string naming this hand-out of the request. The executor (`rwtask serve`) echoes it as `X-RW-Dispatch: <dispatch>` on `POST /v1/tasks/{requestId}/result`, `PUT .../artifacts/{name}`, `GET .../artifacts/in/{input}` and `GET .../code` (plain and `?sha256=`), so a result or artifact from a superseded attempt is refused (the runner answers 404) instead of being taken as the current one. An older runner sends no `dispatch` and gets no header; an invalid value (not a decimal uint64) is ignored, never a task failure. | C (runner sends `dispatch` and checks the header; runwhen-runner#112) |
 
+## Events (D165)
+
+An event type is `events/<name>/event.yaml` (`event.schema.json`, `runwhen.com/event/v1`), next to
+its own `tasks.yaml`, `scripts/` and `schemas/`: `connector`, `name`, `title?`, `description?`, `subject` (the
+subject type), `payloadSchema?`, `matchFields` (`{name: {path, type: string|integer|number|boolean}}`,
+what subscriptions may filter on), `sources` (at least one of `poll: {task, every, filter?}` and
+`webhook: {auth, ref?, task, setup?}`) and `followUps`. Nothing else is allowed at the top level.
+`every` is `<n>s|m|h` and at least 60s; `filter` is a subset of the `matchFields` names.
+Each source is backed by one task of the folder's `tasks.yaml` with a fixed contract; undeclared
+inputs/outputs pass, a declared mismatch is an error:
+
+| Source | Inputs | Outputs |
+|---|---|---|
+| `poll` | `cursor` (plus `filter` when `filter` is declared) | `events`, `nextCursor` |
+| `webhook` with `ref` | `ref` | `events` |
+| `webhook` without `ref` | `body`, `headers` | `events` |
+
+`rwtask validate` checks every `events/<n>/` of a plugin: `E_EVENT` (event.yaml breaks the schema),
+`E_EVENT_TASK_UNKNOWN` (a source task is not in the folder's tasks.yaml), `E_EVENT_CONTRACT`
+(a task breaks its source's contract), `E_EVENT_SCHEMA_MISSING` (`payloadSchema` is not a file of
+the folder); `E_EVENT` also when `connector` is not one of the plugin's `connectors/<n>/` folders
+(or, with none, the legacy integration's `platform`) or the event name is taken by another
+`events/<n>/` or a trigger. In an agent template, a `match` key on one of the plugin's own
+`events/<n>/` events must be a declared `matchFields` name (`E_AGENT_TEMPLATE_TRIGGER`).
+`runwhen_capability.events` holds `EventSpec`, `load_event_dir`, `check_event_tasks`,
+`EventSpec.from_legacy` (an `integration.yaml` trigger block as an event; the trigger an `updates`
+names gets `followUps`) and `envelope(spec, ...)`, which builds the D144 envelope with `match`
+read from the `matchFields` paths of the payload. Agent `subscriptions.yaml` items take `event:`
+(primary) or `trigger:` (alias): exactly one of them. Additive: every document that validated
+before still does.
+
 ## Agent triggers, events and templates (agent-package)
+
+> **Legacy for one release.** `integration.yaml` `triggers` are superseded by `events/<n>/event.yaml`
+> (section above); both validate in this release, and `EventSpec.from_legacy` converts one to the other.
 
 Additive in the schemas: every document that validated against them before still does. `rwtask
 validate` adds two trigger rules a 0.7.0 trigger can fail (a webhook trigger without `refetch`,

@@ -9,6 +9,7 @@ Agent triggers, event envelopes and agent templates (agent-package INTERFACE 1, 
 
 ### Added
 
+- **Events (D165)**: `event.schema.json` (`events/<n>/event.yaml`), `runwhen_capability.events` (`EventSpec`, `load_event_dir`, `check_event_tasks`, `EventSpec.from_legacy`, `envelope`), `rwtask validate` checks for `events/<n>/` (`E_EVENT`, `E_EVENT_TASK_UNKNOWN`, `E_EVENT_CONTRACT`, `E_EVENT_SCHEMA_MISSING`), and `event:` (alias `trigger:`) in agent subscriptions. Legacy `triggers` still validate.
 - **The v2 plugin layout** (D158 D159; plugin-format-v2 S1): `connectors/<n>/` (connector.yaml, tasks.yaml, scripts/, lib/, auth/, schemas/), `discovery/<n>/` (discovery.yaml, tasks.yaml, types.yaml, attributes.yaml, relationships.yaml, ...), `events/<n>/` (event.yaml, tasks.yaml, ...) and `templates/agents/<n>/` load next to the old `integration/` + `agents/`; the old layout is unchanged. A plugin uses one layout (`E_LAYOUT_MIXED`), one connector and at most one discovery for now (`E_LAYOUT`). The loader folds the new folders into the old in-memory shape, so `compiled-plugin/v1` stays the same document: the tasks of a connector, discovery or event folder are in `tasks[]` (never in `skills[]`) with `skill` = `<kind>-<folder>` (`connector-linear`), `ref` = `<plugin>:<kind>-<folder>/<task>` and a new optional `dir` (the folder; omitted for a skill task, which means `skills/<skill>`). `integration.dir` (optional) is the connector folder that auth-script refs resolve against. `lease.task.dir` (optional) lets `execute` take a task's `lib/` from its folder. D160: every connector gets a synthesised root type `connection` (plural `connections`) that parentless types hang under, unless the plugin `extends` another or declares a `root: true` type (deprecated, `W_ROOT_DEPRECATED`); `appliesTo.types` accepts a bare `<connector>` as an alias for `<connector>/connection`. `rwtask test <kind>-<folder>` reads that folder's `tests/`.
 - **`explore: true`** on a task (optional; carried in the compiled task): must be `readOnly: true` (`E_TASK_EXPLORE_READONLY`).
 - `W_ROLE_DEPRECATED`: `runwhen.role` in a SKILL.md of a v2 plugin. `E_EVENT` / `E_EVENTS_UNAVAILABLE`: each `events/<n>/` is checked through `runwhen_capability.events` (`load_event_dir`, `check_event_tasks`), imported lazily.
@@ -18,6 +19,10 @@ Agent triggers, event envelopes and agent templates (agent-package INTERFACE 1, 
 - **Agent schemas** `agent-frontmatter`, `agent-subscriptions`, `workspace-trigger`, `agent-template-params`.
 - **Agent templates in plugins**: `agents/<name>/{agent.md, subscriptions.yaml, params.yaml}`, validated with `{{params.*}}` substituted (`E_AGENT_TEMPLATE`, `E_AGENT_TEMPLATE_PARAM`, `E_AGENT_TEMPLATE_TRIGGER`, `E_AGENT_TEMPLATE_REF`) and compiled into an optional `agents` key of `compiled-plugin`.
 - **Builtin `webhook` integration** (`contracts/builtin/webhook/integration.yaml`).
+
+### Fixed
+
+- **Lease output kinds**: `lease.schema.json` limited a task output `kind` to `rw.discovery.summary.v1` and `rw.access.v1`, so papi's lease check rejected every run of a task with an `rw.events.v1` output. It now allows the same kinds as `compiled-plugin` (adds `rw.events.v1`, `rw.filter.v1`, `rw.objects.v1`, `rw.cases.v1`); a test keeps the two enums equal.
 
 ## 0.7.0 (2026-11-30)
 
