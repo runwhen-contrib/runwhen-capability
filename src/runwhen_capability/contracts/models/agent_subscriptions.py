@@ -50,7 +50,7 @@ class Session(Enum):
     fresh = "fresh"
 
 
-class AgentSubscriptions3(BaseModel):
+class AgentSubscriptions4(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
     )
@@ -80,9 +80,47 @@ class AgentSubscriptions2(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
     )
+    event: str = Field(
+        ...,
+        description="<connection>/<event type> (D165); `trigger` is a legacy alias, exactly one of the two",
+        max_length=160,
+        pattern="^[a-z0-9]+(-[a-z0-9]+)*/[a-z0-9]+([._-][a-z0-9]+)*$",
+    )
+    trigger: str | None = Field(
+        None,
+        description="alias of `event` (legacy name); exactly one of the two",
+        max_length=160,
+        pattern="^[a-z0-9]+(-[a-z0-9]+)*/[a-z0-9]+([._-][a-z0-9]+)*$",
+    )
+    match: dict[str, str | float | bool | Match] | None = Field(None, max_length=50)
+    filter: common.AgentTaskRef | Filter | None = Field(
+        None,
+        description="a task whose output has kind rw.filter.v1: its ref, or {task, inputs}",
+    )
+    mode: Mode | None = "workspace.unattended"
+    session: Session | None = "continuous"
+    prompt: str | None = Field(
+        None,
+        description="a template: {{subject.*}}, {{fields.*}}",
+        max_length=8192,
+        min_length=1,
+    )
+    enabled: bool | None = None
+
+
+class AgentSubscriptions3(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    event: str | None = Field(
+        None,
+        description="<connection>/<event type> (D165); `trigger` is a legacy alias, exactly one of the two",
+        max_length=160,
+        pattern="^[a-z0-9]+(-[a-z0-9]+)*/[a-z0-9]+([._-][a-z0-9]+)*$",
+    )
     trigger: str = Field(
         ...,
-        description="<connection>/<trigger type> or <connection>/<custom trigger name>",
+        description="alias of `event` (legacy name); exactly one of the two",
         max_length=160,
         pattern="^[a-z0-9]+(-[a-z0-9]+)*/[a-z0-9]+([._-][a-z0-9]+)*$",
     )
@@ -103,15 +141,19 @@ class AgentSubscriptions2(BaseModel):
 
 
 class AgentSubscriptions(
-    RootModel[list[AgentSubscriptions1 | AgentSubscriptions2 | AgentSubscriptions3]]
+    RootModel[
+        list[AgentSubscriptions1 | AgentSubscriptions2 | AgentSubscriptions3 | AgentSubscriptions4]
+    ]
 ):
     """
-    .runwhen/agents/<name>/subscriptions.yaml (agent-package INTERFACE 1.2): each item is exactly one of chat, trigger or schedule.
+    .runwhen/agents/<name>/subscriptions.yaml (agent-package INTERFACE 1.2): each item is exactly one of chat, event (alias trigger) or schedule.
     """
 
-    root: list[AgentSubscriptions1 | AgentSubscriptions2 | AgentSubscriptions3] = Field(
+    root: list[
+        AgentSubscriptions1 | AgentSubscriptions2 | AgentSubscriptions3 | AgentSubscriptions4
+    ] = Field(
         ...,
-        description=".runwhen/agents/<name>/subscriptions.yaml (agent-package INTERFACE 1.2): each item is exactly one of chat, trigger or schedule.",
+        description=".runwhen/agents/<name>/subscriptions.yaml (agent-package INTERFACE 1.2): each item is exactly one of chat, event (alias trigger) or schedule.",
         max_length=50,
         title="AgentSubscriptions",
     )

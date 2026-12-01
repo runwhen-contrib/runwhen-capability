@@ -1,0 +1,3 @@
+# expect: /0 is not valid under any of the given schemas
+- event: servicenow-prod/incident.assigned
+  trigger: servicenow-prod/incident.assigned

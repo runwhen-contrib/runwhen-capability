@@ -58,6 +58,8 @@ LOCK_FILE = "runwhen.lock"
 _ROOT_FILES = frozenset({"plugin.yaml", "README.md", "LICENSE", "CHANGELOG.md", "connections.yaml"})
 _SKILL_FILES = frozenset({"SKILL.md", "tasks.yaml"})
 _SKILL_DIRS = frozenset({"scripts", "lib", "schemas", "references", "assets", "tests"})
+_EVENT_FILES = frozenset({"event.yaml", "tasks.yaml"})
+_EVENT_DIRS = frozenset({"scripts", "lib", "schemas"})
 _INTEGRATION_DIRS = frozenset({"schemas", "auth"})
 # agents/<name>/: a plugin's agent template (D149). The name is checked by the validator.
 AGENT_FILES = ("agent.md", "subscriptions.yaml", "params.yaml")
@@ -126,6 +128,10 @@ def layout_allows(path: str) -> bool:
         return len(parts) > 3 and parts[2] in _SKILL_DIRS
     if head == "agents":
         return len(parts) == 3 and parts[2] in AGENT_FILES
+    if head == "events":  # events/<name>/ (D165): event.yaml, tasks.yaml, scripts/ lib/ schemas/
+        if len(parts) == 3:
+            return parts[2] in _EVENT_FILES
+        return len(parts) > 3 and parts[2] in _EVENT_DIRS
     if head in ("rules", "knowledge"):
         return len(parts) == 2 and parts[1].endswith(".md") and len(parts[1]) > 3
     return False

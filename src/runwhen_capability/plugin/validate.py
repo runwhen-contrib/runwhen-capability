@@ -68,6 +68,10 @@ Semantic (errors unless noted)
   with anything but spaces, or opens with `{{{`; an unclosed `{{`; an `inputs.<x>`
   naming no declared input; an `answers.<x>` naming no earlier choose step (a secret is
   shown only through `secret.kind` / `secret.ref`).
+- E_EVENT, E_EVENT_TASK_UNKNOWN, E_EVENT_CONTRACT, E_EVENT_SCHEMA_MISSING -- an
+  `events/<n>/event.yaml` (D165): breaks event.schema.json; a source
+  names a task its folder's tasks.yaml lacks; a source task declares inputs/outputs that differ
+  from the source's fixed contract (events.py); the `payloadSchema` is not a file of the folder.
 - E_TRIGGER_TASK_UNKNOWN -- a trigger's `poll` or `refetch` names a task this plugin
   does not have. E_TRIGGER -- a trigger breaks a rule of its own: a schedule delivery
   without a schedule (at least 60s) and a poll task, a webhook delivery without a
@@ -125,6 +129,7 @@ from ..contracts import (
 from ..contracts.plugin_schema import iter_schema_problems
 from ..custom.diagnostics import Diagnostic
 from ..custom.schema_notation import SchemaNotationError, compile_schema_notation
+from ..events import EVENT_FILE, load_event_files
 from .semver import satisfies
 from .tree import (
     AGENT_FILES,
@@ -358,6 +363,7 @@ class _Validator:
         self.check_collection("rules", tree.rules, "rule-frontmatter")
         self.check_collection("knowledge", tree.knowledge, "knowledge-frontmatter")
         self.check_rule_budget()
+        self.check_events()
         self.check_agents()
         self.check_connections()
         return self.out
@@ -733,6 +739,54 @@ class _Validator:
                 return None
             return f"{{{{{path}}}}} is only available in a trigger's setup"
         return f"{{{{{path}}}}} is not a known template variable"
+
+    # -- events (D165) ------------------------------------------------------------
+
+    def event_folders(self) -> dict[str, dict[str, bytes]]:
+        """`events/<name>/` of the tree: folder name -> its files by folder-relative path."""
+        folders: dict[str, dict[str, bytes]] = {}
+        for path, data in self.tree.files.items():
+            parts = path.split("/", 2)
+            if parts[0] == "events" and len(parts) == 3:
+                folders.setdefault(parts[1], {})[parts[2]] = data
+        return folders
+
+    def event_names(self) -> set[str]:
+        """The names the plugin's `events/<n>/event.yaml` files declare."""
+        names = set()
+        for files in self.event_folders().values():
+            spec, _ = load_event_files(files)
+            if spec is not None:
+                names.add(spec.name)
+        return names
+
+    def check_events(self) -> None:
+        """Each `events/<n>/`: event.yaml against its schema (E_EVENT), the source tasks exist in
+        the folder's tasks.yaml (E_EVENT_TASK_UNKNOWN) and fit their fixed contracts
+        (E_EVENT_CONTRACT), the payloadSchema is a JSON object file (E_EVENT_SCHEMA_MISSING)."""
+        for folder, files in sorted(self.event_folders().items()):
+            base = f"events/{folder}/"
+            if base + EVENT_FILE in self.broken:
+                continue
+            spec, problems = load_event_files(files)
+            for p in problems:
+                self.add(p.code, base + p.file, p.path or None, p.message)
+            if spec is None:
+                continue
+            ref = spec.payloadSchema.root if spec.payloadSchema is not None else None
+            target = _resolve(base, ref) if ref else None
+            if target in self.tree.files:
+                self.check_json_object(base + EVENT_FILE, "/payloadSchema", target)
+            hook = spec.sources.webhook
+            if hook is not None and hook.setup is not None:
+                steps = [s.model_dump(mode="json", exclude_none=True) for s in hook.setup.steps]
+                self.check_steps(
+                    base + EVENT_FILE,
+                    "/sources/webhook/setup/steps",
+                    steps,
+                    self.all_auth_inputs() if self.integration else {},
+                    trigger=True,
+                )
 
     def check_triggers(self) -> None:
         file = self.key_file("triggers")
@@ -1573,6 +1627,7 @@ class _Validator:
             return
         self.schema("agent-subscriptions", doc, file)
         triggers = _mapping(self.integration.get("triggers")) if self.integration else {}
+        known = set(triggers) | self.event_names()
         for i, item in enumerate(_sequence(doc)):
             item = _mapping(item)
             flt = item.get("filter")
@@ -1582,10 +1637,11 @@ class _Validator:
                 )
             else:
                 self.check_task_ref(E_AGENT_TEMPLATE_REF, file, _pointer(i, "filter"), flt)
-            ref = item.get("trigger")
+            key = "event" if "event" in item else "trigger"
+            ref = item.get(key)
             if not isinstance(ref, str):
                 continue
-            where = _pointer(i, "trigger")
+            where = _pointer(i, key)
             connection, _, trigger_type = ref.partition("/")
             if connection != _CONNECTION_PLACEHOLDER:
                 self.add(
@@ -1595,12 +1651,12 @@ class _Validator:
                     f"trigger {ref!r} must be {{{{params.<connection param>}}}}/<trigger type>, "
                     "with the template's connection param as the connection",
                 )
-            elif trigger_type not in triggers:
+            elif trigger_type not in known:
                 self.add(
                     E_AGENT_TEMPLATE_TRIGGER,
                     file,
                     where,
-                    f"trigger type {trigger_type!r} is not a trigger of this plugin's integration",
+                    f"trigger type {trigger_type!r} is not a trigger or event of this plugin",
                 )
 
     def check_connections(self) -> None:

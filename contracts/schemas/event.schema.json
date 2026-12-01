@@ -1,0 +1,255 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.runwhen.com/event/v1.json",
+  "title": "Event",
+  "description": "events/<name>/event.yaml (D165): one event type of a connector, its subject, payload, matchFields and the sources (poll, webhook) that deliver it. Each source names a task of the event folder's own tasks.yaml.",
+  "type": "object",
+  "properties": {
+    "apiVersion": {
+      "const": "runwhen.com/event/v1"
+    },
+    "connector": {
+      "$ref": "https://schemas.runwhen.com/common/v1.json#/$defs/slug"
+    },
+    "name": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+([._-][a-z0-9]+)*$",
+      "maxLength": 64,
+      "description": "the event type, e.g. incident.assigned"
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "subject": {
+      "$ref": "https://schemas.runwhen.com/common/v1.json#/$defs/slug",
+      "description": "the subject type; one run per (workspace, subject key)"
+    },
+    "payloadSchema": {
+      "$ref": "https://schemas.runwhen.com/common/v1.json#/$defs/relPath",
+      "description": "a JSON Schema file of the event folder (e.g. ./schemas/incident.v1.json)"
+    },
+    "matchFields": {
+      "type": "object",
+      "maxProperties": 50,
+      "propertyNames": {
+        "pattern": "^[A-Za-z][A-Za-z0-9_]*$",
+        "maxLength": 64
+      },
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "$ref": "#/$defs/payloadPath"
+          },
+          "type": {
+            "enum": [
+              "string",
+              "integer",
+              "number",
+              "boolean"
+            ]
+          }
+        },
+        "required": [
+          "path",
+          "type"
+        ],
+        "additionalProperties": false
+      },
+      "description": "what subscriptions may filter on: a dotted path into the payload, and its type"
+    },
+    "sources": {
+      "type": "object",
+      "properties": {
+        "poll": {
+          "type": "object",
+          "properties": {
+            "task": {
+              "$ref": "#/$defs/taskName"
+            },
+            "every": {
+              "$ref": "https://schemas.runwhen.com/common/v1.json#/$defs/duration"
+            },
+            "filter": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/taskName"
+              },
+              "minItems": 1
+            }
+          },
+          "required": [
+            "task",
+            "every"
+          ],
+          "additionalProperties": false
+        },
+        "webhook": {
+          "type": "object",
+          "properties": {
+            "auth": {
+              "$ref": "#/$defs/webhookAuth"
+            },
+            "ref": {
+              "$ref": "#/$defs/payloadPath",
+              "description": "the body path naming a record; the task is called with {ref} and fetches it. Omit it and the task receives {body, headers}"
+            },
+            "task": {
+              "$ref": "#/$defs/taskName"
+            },
+            "setup": {
+              "type": "object",
+              "properties": {
+                "steps": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 20,
+                  "items": {
+                    "$ref": "https://schemas.runwhen.com/integration/v1.json#/$defs/setupStep"
+                  }
+                }
+              },
+              "required": [
+                "steps"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "auth",
+            "task"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "minProperties": 1,
+      "additionalProperties": false
+    },
+    "followUps": {
+      "type": "boolean",
+      "default": false,
+      "description": "later events of the same subject update an open run"
+    }
+  },
+  "required": [
+    "apiVersion",
+    "connector",
+    "name",
+    "subject",
+    "sources"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "taskName": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*(/[a-z0-9]+(-[a-z0-9]+)*)?$",
+      "maxLength": 129,
+      "description": "a task of the event folder's tasks.yaml (a legacy <skill>/<task> ref is accepted for converted triggers)"
+    },
+    "payloadPath": {
+      "type": "string",
+      "pattern": "^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*$",
+      "maxLength": 128
+    },
+    "headerName": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9-]+$",
+      "maxLength": 128
+    },
+    "webhookAuth": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "enum": [
+            "bearer",
+            "hmac-sha256"
+          ]
+        },
+        "secret": {
+          "enum": [
+            "generated",
+            "provided"
+          ]
+        },
+        "signatureHeader": {
+          "$ref": "#/$defs/headerName"
+        },
+        "encoding": {
+          "enum": [
+            "hex",
+            "base64"
+          ]
+        },
+        "prefix": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "timestampField": {
+          "$ref": "#/$defs/payloadPath"
+        },
+        "timestampHeader": {
+          "$ref": "#/$defs/headerName"
+        },
+        "toleranceSeconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 3600
+        },
+        "eventIdHeader": {
+          "$ref": "#/$defs/headerName"
+        },
+        "eventTypeHeader": {
+          "$ref": "#/$defs/headerName"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "hmac-sha256"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "required": [
+              "signatureHeader"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "bearer"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "signatureHeader": false,
+              "encoding": false,
+              "prefix": false,
+              "timestampField": false,
+              "timestampHeader": false,
+              "toleranceSeconds": false
+            }
+          }
+        }
+      ],
+      "additionalProperties": false
+    }
+  }
+}
