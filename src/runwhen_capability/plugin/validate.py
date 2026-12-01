@@ -102,14 +102,30 @@ Semantic (errors unless noted)
   them at run time.
 - E_RULE_BUDGET -- more than 10 rules, or a rule body over 80 words (whitespace-
   separated tokens).
+
+The v2 layout (layout.py) is folded into the same shape before these run, so the rules above
+apply to its connectors/, discovery/, events/ and templates/agents/ too, with the folder in
+place of `skills/<skill>/` and `integration/`. On top:
+- E_LAYOUT_MIXED / E_LAYOUT -- reported by the loader (see tree.py).
+- E_UNIT_NAME_CLASH -- a skill named like a v2 folder (`connector-<n>`, `discovery-<n>`,
+  `event-<n>`): they would share task refs.
+- E_TASK_EXPLORE_READONLY -- a task with `explore: true` that is not `readOnly: true`.
+- W_ROLE_DEPRECATED (warning) -- `runwhen.role` in a SKILL.md of a v2 plugin: the folder gives
+  a task its role.
+- E_EVENT -- an `events/<n>/` that `runwhen_capability.events` refuses (`load_event_dir`), or
+  whose tasks break the fixed contract of their source (`check_event_tasks`).
+  E_EVENTS_UNAVAILABLE -- that module could not be imported, so events cannot be checked.
 """
 
 from __future__ import annotations
 
+import importlib
 import json
 import posixpath
 import re
+import tempfile
 from collections.abc import Iterable, Mapping
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import yaml
@@ -132,6 +148,7 @@ from .tree import (
     E_YAML,
     INTEGRATION_FILES,
     PluginTree,
+    SkillTree,
     load_entries,
 )
 
@@ -171,6 +188,11 @@ E_AGENT_TEMPLATE = "E_AGENT_TEMPLATE"
 E_AGENT_TEMPLATE_PARAM = "E_AGENT_TEMPLATE_PARAM"
 E_AGENT_TEMPLATE_TRIGGER = "E_AGENT_TEMPLATE_TRIGGER"
 E_AGENT_TEMPLATE_REF = "E_AGENT_TEMPLATE_REF"
+E_UNIT_NAME_CLASH = "E_UNIT_NAME_CLASH"
+E_TASK_EXPLORE_READONLY = "E_TASK_EXPLORE_READONLY"
+E_EVENT = "E_EVENT"
+E_EVENTS_UNAVAILABLE = "E_EVENTS_UNAVAILABLE"
+W_ROLE_DEPRECATED = "W_ROLE_DEPRECATED"
 W_TRIGGER_EVENTS_OUTPUT = "W_TRIGGER_EVENTS_OUTPUT"
 W_TASK_CREATES_OBJECTS = "W_TASK_CREATES_OBJECTS"
 W_DEPENDENCY_UNUSED = "W_DEPENDENCY_UNUSED"
@@ -186,6 +208,10 @@ MAX_SKILL_BODY_LINES = 500
 _OUTPUT_SCHEMA_FILE = re.compile(r"schemas/[^/]+\.v[0-9]+\.json")
 _TESTS_PATH = re.compile(r"\btests/")
 _DEFAULT_INTEGRATION_FILE = "integration/integration.yaml"
+# v2 files whose content is folded into the integration: if one is unreadable the types stay unknown
+_V2_DECLARED = frozenset(
+    {"connector.yaml", "discovery.yaml", "types.yaml", "attributes.yaml", "relationships.yaml"}
+)
 
 # `{{ path }}` in a setup step's text (INTERFACE 1.3): spaces optional, no filters or blocks.
 _TEMPLATE = re.compile(r"\{\{([^{}]*)\}\}")
@@ -271,6 +297,8 @@ def _resolve(base: str, ref: str) -> str | None:
 class _Validator:
     def __init__(self, tree: PluginTree, dependencies: Mapping[str, CompiledDependency]) -> None:
         self.tree = tree
+        # every folder that holds tasks: the skills and, in the v2 layout, the units
+        self.units: dict[str, SkillTree] = {**tree.units, **tree.skills}
         self.out: list[Diagnostic] = list(tree.diagnostics)
         self.plugin = tree.plugin
         self.integration = tree.integration
@@ -305,8 +333,13 @@ class _Validator:
         self.discovery_task = task if isinstance(task, str) else None
         # A plugin.yaml or integration file that did not load leaves the platform
         # and its types unknown: type and credential checks would only cascade.
-        self.types_unknowable = "plugin.yaml" in self.broken or any(
-            f in self.broken for f in INTEGRATION_FILES
+        self.types_unknowable = (
+            "plugin.yaml" in self.broken
+            or any(f in self.broken for f in INTEGRATION_FILES)
+            or any(
+                f.startswith(("connectors/", "discovery/")) and f.rpartition("/")[2] in _V2_DECLARED
+                for f in self.broken
+            )
         )
         self.permission_validator: Any = None
         self.seen: set[tuple] = set()
@@ -355,6 +388,9 @@ class _Validator:
         self.check_integration()
         for name in sorted(tree.skills):
             self.check_skill(name)
+        for name in sorted(tree.units):
+            self.check_unit(name)
+        self.check_events()
         self.check_collection("rules", tree.rules, "rule-frontmatter")
         self.check_collection("knowledge", tree.knowledge, "knowledge-frontmatter")
         self.check_rule_budget()
@@ -518,13 +554,13 @@ class _Validator:
             if not isinstance(ref, str):
                 continue
             where = _pointer("facets", i, "schema")
-            path = self.integration_path(ref)
+            path = self.integration_path("facets", ref)
             if path not in self.tree.files:
                 self.add(
                     E_FACET_SCHEMA_MISSING,
                     file,
                     where,
-                    f"facet schema {ref!r} is not a file under integration/",
+                    f"facet schema {ref!r} is not a file under {self.under('facets')}",
                 )
             else:
                 self.check_json_object(file, where, path)
@@ -533,12 +569,15 @@ class _Validator:
         file = self.key_file("authMethods")
         for name, method in _mapping(self.integration.get("authMethods")).items():
             ref = _mapping(method).get("script")
-            if isinstance(ref, str) and self.integration_path(ref) not in self.tree.files:
+            if (
+                isinstance(ref, str)
+                and self.integration_path("authMethods", ref) not in self.tree.files
+            ):
                 self.add(
                     E_AUTH_SCRIPT_MISSING,
                     file,
                     _pointer("authMethods", name, "script"),
-                    f"auth script {ref!r} is not a file under integration/",
+                    f"auth script {ref!r} is not a file under {self.under('authMethods')}",
                 )
 
     # -- setup steps and triggers ------------------------------------------------
@@ -546,8 +585,8 @@ class _Validator:
     def task_names(self) -> set[str]:
         """`<skill>/<task>` of every task of this plugin whose tasks.yaml loaded."""
         names = set()
-        for skill_name, skill in self.tree.skills.items():
-            if f"skills/{skill_name}/tasks.yaml" in self.broken:
+        for skill_name, skill in self.units.items():
+            if f"{skill.base}tasks.yaml" in self.broken:
                 continue
             for task in _sequence(_mapping(skill.tasks).get("tasks")):
                 if isinstance(task, dict) and isinstance(task.get("name"), str):
@@ -862,13 +901,13 @@ class _Validator:
         ref = trigger.get("payloadSchema")
         if isinstance(ref, str):
             where = f"{base}/payloadSchema"
-            path = self.integration_path(ref)
+            path = self.integration_path("triggers", ref)
             if path is None or path not in self.tree.files:
                 self.add(
                     E_TRIGGER_SCHEMA_MISSING,
                     file,
                     where,
-                    f"payload schema {ref!r} is not a file under integration/",
+                    f"payload schema {ref!r} is not a file under {self.under('triggers')}",
                 )
             else:
                 self.check_json_object(file, where, path)
@@ -885,7 +924,7 @@ class _Validator:
 
     def find_task(self, ref: str) -> dict | None:
         skill_name, _, task_name = ref.partition("/")
-        skill = self.tree.skills.get(skill_name)
+        skill = self.units.get(skill_name)
         for task in _sequence(_mapping(skill.tasks if skill else None).get("tasks")):
             if isinstance(task, dict) and task.get("name") == task_name:
                 return task
@@ -920,7 +959,8 @@ class _Validator:
 
     def tasks_loaded(self, ref: str) -> bool:
         """False when the skill `ref` names has a tasks.yaml that failed to load."""
-        return f"skills/{ref.partition('/')[0]}/tasks.yaml" not in self.broken
+        unit = self.units.get(ref.partition("/")[0])
+        return unit is None or f"{unit.base}tasks.yaml" not in self.broken
 
     def check_schedule(self, file: str, base: str, name: str, trigger: dict) -> None:
         schedule = trigger.get("schedule")
@@ -977,22 +1017,27 @@ class _Validator:
             return
         self.check_patterns(path, "", doc)
 
-    @staticmethod
-    def integration_path(ref: str) -> str | None:
-        return _resolve("integration/", ref)
+    def integration_path(self, key: str, ref: str) -> str | None:
+        """`ref`, a file ref of the top-level integration `key`, as a tree path: relative to the
+        folder of the file that key came from (integration/, or a v2 connector/discovery folder)."""
+        source = self.sources.get(key, _DEFAULT_INTEGRATION_FILE)
+        return _resolve(source.rpartition("/")[0] + "/", ref)
+
+    def under(self, key: str) -> str:
+        return self.sources.get(key, _DEFAULT_INTEGRATION_FILE).rpartition("/")[0] + "/"
 
     def load_permission_validator(self) -> None:
         ref = _mapping(self.integration.get("permissions")).get("schema")
         if not isinstance(ref, str):
             return
         file, where = self.key_file("permissions"), _pointer("permissions", "schema")
-        path = self.integration_path(ref)
+        path = self.integration_path("permissions", ref)
         if path is None or path not in self.tree.files:
             self.add(
                 E_PERMISSION_SCHEMA,
                 file,
                 where,
-                f"permission schema {ref!r} is not a file under integration/",
+                f"permission schema {ref!r} is not a file under {self.under('permissions')}",
             )
             return
         try:
@@ -1016,14 +1061,14 @@ class _Validator:
         self.permission_validator = validator
 
     def check_entry_points(self) -> None:
-        file = self.key_file("entryPoints")
         for kind, entry in _mapping(self.integration.get("entryPoints")).items():
+            file = self.tree.entry_point_files.get(kind) or self.key_file("entryPoints")
             ref = _mapping(entry).get("task")
             if not isinstance(ref, str):
                 continue
             skill_name, _, task_name = ref.partition("/")
-            skill = self.tree.skills.get(skill_name)
-            if skill is not None and f"skills/{skill_name}/tasks.yaml" in self.broken:
+            skill = self.units.get(skill_name)
+            if skill is not None and f"{skill.base}tasks.yaml" in self.broken:
                 continue
             names = {
                 t.get("name")
@@ -1053,7 +1098,16 @@ class _Validator:
                     "/name",
                     f"name {declared!r} must equal the skill folder {name!r}",
                 )
-            applies = _mapping(_mapping(skill.frontmatter.get("runwhen")).get("appliesTo"))
+            runwhen = _mapping(skill.frontmatter.get("runwhen"))
+            if self.tree.layout == "v2" and "role" in runwhen:
+                self.add(
+                    W_ROLE_DEPRECATED,
+                    md,
+                    "/runwhen/role",
+                    "runwhen.role is ignored in the v2 layout: the folder a task is in "
+                    "(connectors/, discovery/, events/, skills/) gives it its role",
+                )
+            applies = _mapping(runwhen.get("appliesTo"))
             self.check_types(md, "/runwhen/appliesTo/types", applies.get("types"))
             lines = len(skill.body.splitlines())
             if lines > MAX_SKILL_BODY_LINES:
@@ -1063,9 +1117,65 @@ class _Validator:
                     None,
                     f"SKILL.md body is {lines} lines; the limit is {MAX_SKILL_BODY_LINES}",
                 )
+        if name in self.tree.units:
+            self.add(
+                E_UNIT_NAME_CLASH,
+                md,
+                None,
+                f"skill {name!r} has the name of a v2 folder ({self.tree.units[name].dir}/); "
+                "their task refs would be the same",
+            )
         if skill.tasks is not None:
             self.check_tasks(name, skill)
         self.check_tests_not_read(name, skill)
+
+    def check_unit(self, name: str) -> None:
+        """A v2 connector, discovery or event folder: its tasks.yaml, like a skill's."""
+        unit = self.tree.units[name]
+        if unit.tasks is not None:
+            self.check_tasks(name, unit)
+        self.check_tests_not_read(name, unit)
+
+    def check_events(self) -> None:
+        """Each `events/<n>/` through `runwhen_capability.events` (agent-package): its
+        `load_event_dir` reads the folder and `check_event_tasks` checks the folder's tasks
+        against the fixed contract of the sources it backs. Imported here, not at the top:
+        the module ships with the event seam."""
+        for name in sorted(self.tree.units):
+            unit = self.tree.units[name]
+            if unit.kind != "event":
+                continue
+            base = unit.base
+            try:
+                events = importlib.import_module("runwhen_capability.events")
+            except ImportError as exc:
+                self.add(
+                    E_EVENTS_UNAVAILABLE,
+                    base,
+                    None,
+                    f"events cannot be checked: runwhen_capability.events is unavailable ({exc})",
+                )
+                continue
+            if "event.yaml" not in unit.files:
+                self.add(E_EVENT, base + "event.yaml", None, "an event folder needs an event.yaml")
+                continue
+            tasks_doc = unit.tasks if isinstance(unit.tasks, dict) else {}
+            try:
+                with tempfile.TemporaryDirectory(prefix="rw-event-") as tmp:
+                    folder = Path(tmp) / base.rstrip("/").rpartition("/")[2]
+                    for rel, data in unit.files.items():
+                        target = folder / rel
+                        target.parent.mkdir(parents=True, exist_ok=True)
+                        target.write_bytes(data)
+                    spec = events.load_event_dir(folder)
+                problems = list(events.check_event_tasks(spec, tasks_doc))
+            except Exception as exc:  # noqa: BLE001 - EventDefinitionError, or a bug in the seam
+                where = getattr(exc, "path", None)
+                message = getattr(exc, "message", None) or str(exc)
+                self.add(E_EVENT, base + str(where) if where else base, None, message)
+                continue
+            for problem in problems:
+                self.add(E_EVENT, base + "tasks.yaml", None, str(problem))
 
     def check_tests_not_read(self, name: str, skill) -> None:
         for path, data in sorted(skill.files.items()):
@@ -1074,9 +1184,9 @@ class _Validator:
             if _TESTS_PATH.search(data.decode("utf-8", "replace")):
                 self.add(
                     W_SCRIPT_READS_TESTS,
-                    f"skills/{name}/{path}",
+                    f"{skill.base}{path}",
                     None,
-                    "skill tests/ are not packaged; a script must not read them at run time",
+                    "tests/ are not packaged; a script must not read them at run time",
                 )
 
     def check_types(self, file: str, pointer: str, types: Any) -> None:
@@ -1131,7 +1241,7 @@ class _Validator:
                 )
 
     def check_tasks(self, skill_name: str, skill) -> None:
-        file = f"skills/{skill_name}/tasks.yaml"
+        file = f"{skill.base}tasks.yaml"
         tasks_doc = skill.tasks
         self.schema("tasks", tasks_doc, file)
         defaults = _mapping(tasks_doc.get("defaults"))
@@ -1157,6 +1267,7 @@ class _Validator:
             self.check_outputs(skill_name, skill, file, i, task)
             self.check_inputs(skill_name, skill, file, i, task)
             self.check_creates(file, i, task)
+            self.check_explore(file, i, task)
             ref = f"{skill_name}/{name}" if isinstance(name, str) else None
             credentials = self.check_credentials(file, i, task, defaults, ref)
             self.check_permissions(file, i, task, credentials)
@@ -1171,7 +1282,7 @@ class _Validator:
                 E_SCRIPT_MISSING,
                 file,
                 _pointer("tasks", i, "script"),
-                f"script {script!r} is not a file under skills/{skill_name}/scripts/",
+                f"script {script!r} is not a file under {skill.base}scripts/",
             )
 
     def check_outputs(self, skill_name, skill, file, i, task) -> None:
@@ -1197,7 +1308,7 @@ class _Validator:
                         f"output schema {value!r} is not a file of skill {skill_name!r}",
                     )
                 else:
-                    self.check_json_object(file, where, f"skills/{skill_name}/{resolved}")
+                    self.check_json_object(file, where, f"{skill.base}{resolved}")
             else:
                 self.check_notation(file, where, value)
 
@@ -1227,6 +1338,16 @@ class _Validator:
                 f"of kind {OBJECTS_KIND}",
             )
 
+    def check_explore(self, file: str, i: int, task: dict) -> None:
+        """`explore: true` marks the agent's fallback task, which must not write."""
+        if task.get("explore") is True and task.get("readOnly") is not True:
+            self.add(
+                E_TASK_EXPLORE_READONLY,
+                file,
+                _pointer("tasks", i, "explore"),
+                f"task {task.get('name')!r} has explore: true, so it must be readOnly: true",
+            )
+
     def check_notation(self, file: str, where: str, value: str) -> None:
         try:
             compiled = compile_schema_notation(value)
@@ -1254,7 +1375,7 @@ class _Validator:
                         f"input schema {value!r} is not a file of skill {skill_name!r}",
                     )
                 else:
-                    self.check_json_object(file, where, f"skills/{skill_name}/{resolved}")
+                    self.check_json_object(file, where, f"{skill.base}{resolved}")
             else:
                 self.check_notation(file, where, value)
 
@@ -1443,7 +1564,7 @@ class _Validator:
 
     def check_agent(self, name: str) -> None:
         agent = self.tree.agents[name]
-        base = f"agents/{name}/"
+        base = agent.base
         if not _AGENT_NAME.fullmatch(name) or len(name) > MAX_AGENT_NAME:
             self.add(
                 E_AGENT_TEMPLATE,

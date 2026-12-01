@@ -153,12 +153,16 @@ def _write_atomic(path: Path, data: bytes) -> None:
 
 def _publishable(path: str) -> bool:
     """What `rwtask compile` leaves out of an archive: root-level dotfiles and
-    dot-directories, runwhen.lock, the root `tests/` directory and each
-    `skills/<skill>/tests/` directory."""
+    dot-directories, runwhen.lock, the root `tests/` directory and the `tests/` directory of
+    each skill, connector, discovery and event folder."""
     parts = path.split("/")
     if parts[0].startswith(".") or parts[0] in ("tests", LOCK_FILE):
         return False
-    return not (len(parts) > 3 and parts[0] == "skills" and parts[2] == "tests")
+    return not (
+        len(parts) > 3
+        and parts[0] in ("skills", "connectors", "discovery", "events")
+        and parts[2] == "tests"
+    )
 
 
 def _fetched_from_entries(entries: list[TreeEntry], ref: str) -> Fetched:
