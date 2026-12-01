@@ -126,3 +126,13 @@ class ResultTooLargeError(Exception):
     loop does not raise it: it posts a failed result whose error starts with
     `E_RESULT_TOO_LARGE` (serve.py), rather than a result the runner would
     reject. Large data belongs in an artifact (`ctx.artifacts`)."""
+
+
+# The task-facing error type and codes, re-exported so a task imports every error from here
+# (replaces the one-line `errors.py` each plugin ships). Defined in rwerrors.py.
+from .rwerrors import (  # noqa: E402, F401
+    ERROR_CODES,
+    RwCommandError,
+    RwError,
+    classify_command_error,
+)
