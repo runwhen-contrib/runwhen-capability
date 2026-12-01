@@ -3,10 +3,13 @@ E_EVENT_TASK_UNKNOWN, E_EVENT_CONTRACT, E_EVENT_SCHEMA_MISSING; legacy triggers 
 
 from __future__ import annotations
 
+import json
+
 from _plugin_fixtures import data_of, drop, kube_entries, put
 from test_events import ASSIGNED, HOOK_TASKS, POLL_TASKS
 
-from runwhen_capability.plugin import load_entries, tree, validate_entries
+from runwhen_capability.contracts import load_yaml
+from runwhen_capability.plugin import compile_entries, load_entries, tree, validate_entries
 
 BASE = "events/incident-assigned/"
 
@@ -24,6 +27,10 @@ def with_event(entries=None, *, event=KUBE_ASSIGNED, tasks=POLL_TASKS, schema="{
         entries = put(entries, BASE + "schemas/incident.v1.json", schema)
     entries = put(entries, BASE + "scripts/poll.py", "def main(ctx):\n    pass\n")
     return entries
+
+
+def tasks_yaml():
+    return load_yaml(POLL_TASKS)
 
 
 def codes(entries):
@@ -142,3 +149,13 @@ def test_agent_template_match_keys_must_be_declared_match_fields():
 
 def test_a_broken_event_tasks_yaml_is_reported_once():
     assert codes(with_event(tasks="tasks: [\n")) == ["E_YAML"]
+
+
+def test_events_beside_a_legacy_integration_compile_into_the_events_block():
+    doc = compile_entries(with_event())
+    block = doc["events"]["incident-assigned"]
+    assert block["event"]["connector"] == "kubernetes"
+    assert block["tasks"] == tasks_yaml()
+    assert block["schemas"] == {"schemas/incident.v1.json": json.loads("{}")}
+    assert not any(k.startswith(("scripts/", "lib/")) for k in block["schemas"])
+    assert "events" not in compile_entries(kube_entries())

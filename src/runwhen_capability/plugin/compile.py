@@ -130,6 +130,13 @@ def compile_tree(
     }
     if tree.agents:
         doc["agents"] = {name: _compile_agent(tree, name) for name in sorted(tree.agents)}
+    events = {
+        unit.dir.split("/", 1)[1]: _compile_event(unit)
+        for unit in tree.units.values()
+        if unit.kind == "event"
+    }
+    if events:
+        doc["events"] = dict(sorted(events.items()))
     check("compiled-plugin", doc)
     return doc
 
@@ -353,6 +360,22 @@ def _compile_agent(tree: PluginTree, name: str) -> dict:
     Substitution happens on the platform, when a user fills the params in."""
     files = {fname: data.decode("utf-8") for fname, data in tree.agents[name].files.items()}
     return {"files": files, "params": load_yaml(files["params.yaml"])}
+
+
+def _compile_event(unit: SkillTree) -> dict:
+    """One `events/<folder>/` for papi: event.yaml and tasks.yaml parsed, and the folder's
+    schemas/*.json parsed, keyed by their folder-relative path. Scripts, lib and tests are not
+    carried; the event's tasks are also in `tasks[]`."""
+    schemas = {
+        rel: json.loads(data)
+        for rel, data in sorted(unit.files.items())
+        if rel.startswith("schemas/") and rel.endswith(".json")
+    }
+    return {
+        "event": load_yaml(unit.files["event.yaml"].decode("utf-8")),
+        "tasks": copy.deepcopy(unit.tasks) if unit.tasks is not None else {},
+        "schemas": schemas,
+    }
 
 
 def _compile_rule(tree: PluginTree, stem: str) -> dict:

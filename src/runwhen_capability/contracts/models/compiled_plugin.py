@@ -169,6 +169,15 @@ class KnowledgeItem(BaseModel):
     sha256: common.Sha256
 
 
+class Events(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    event: dict[str, Any]
+    tasks: dict[str, Any]
+    schemas: dict[str, dict[str, Any]]
+
+
 class Files(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
@@ -357,6 +366,10 @@ class CompiledPlugin(BaseModel):
     tasks: list[Task]
     rules: list[Rule]
     knowledge: list[KnowledgeItem]
+    events: dict[constr(max_length=64, pattern=r"^[a-z0-9]+(-[a-z0-9]+)*$"), Events] | None = Field(
+        None,
+        description="The plugin's event folders (D165) for papi, by folder: events/<folder>/event.yaml and tasks.yaml parsed, and the folder's schemas/*.json parsed keyed by their folder-relative path. The event's tasks are also in tasks[].",
+    )
     agents: dict[constr(max_length=64, pattern=r"^[a-z0-9]+(-[a-z0-9]+)*$"), Agents] | None = Field(
         None,
         description="The plugin's agent templates (D149), by name: the three files of agents/<name>/ as authored, and params.yaml parsed.",

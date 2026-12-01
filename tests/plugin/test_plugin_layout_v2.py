@@ -5,11 +5,13 @@ resolves a task's lib from `dir`."""
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
 from _plugin_fixtures import TreeEntry, data_of, dir_entries, drop, edit, put
 
+from runwhen_capability.contracts import load_yaml
 from runwhen_capability.contracts import validate as validate_contract
 from runwhen_capability.plugin import PluginInvalid, compile_entries, load_dir, validate_entries
 from runwhen_capability.plugin.layout import task_dir
@@ -615,3 +617,26 @@ def test_an_auth_script_must_exist_in_the_connectors_auth_folder():
     entries = _with_script("scripts/token.py", file="connectors/demo/scripts/token.py")
     assert codes(entries) == ["E_AUTH_SCRIPT_MISSING"]
     assert codes(_with_script("../other/auth/x.py", file=None)) == ["E_AUTH_SCRIPT_MISSING"]
+
+
+# -- the compiled events block (D165, for papi) ---------------------------------------------
+
+
+def test_a_v2_event_folder_compiles_into_the_events_block():
+    entries = v2_entries()
+    doc = compile_entries(entries)
+    block = doc["events"]["widget-changed"]
+    assert set(block) == {"event", "tasks", "schemas"}
+    assert block["event"] == load_yaml(data_of(entries, EVENT_DIR + "event.yaml"))
+    assert block["tasks"] == load_yaml(data_of(entries, EVENT_DIR + "tasks.yaml"))
+    assert block["schemas"] == {
+        "schemas/widget.v1.json": json.loads(data_of(entries, EVENT_DIR + "schemas/widget.v1.json"))
+    }
+    # the event's tasks stay in tasks[] as before
+    assert any(t.get("dir") == "events/widget-changed" for t in doc["tasks"])
+
+
+def test_no_event_folder_means_no_events_key():
+    assert "events" not in compile_entries(dir_entries(OLD))
+    entries = [e for e in v2_entries() if not e.path.startswith("events/")]
+    assert "events" not in compile_entries(entries)
