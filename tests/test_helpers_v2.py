@@ -75,6 +75,23 @@ def test_sync_push_and_rejected():
     assert client.sent_partitions[0]["status"] == "failed"
 
 
+def test_an_empty_discovery_is_a_valid_sync_with_no_batches():
+    from runwhen_capability.contracts.models.rw_discovery_v1 import DiscoverySync
+
+    empty = {
+        "apiVersion": "rw.discovery.v1",
+        "open": {"source": "x/discover", "scopePath": "kubernetes/clusters/c", "mode": "full"},
+        "batches": [],
+        "commit": {"partitions": []},
+    }
+    DiscoverySync.model_validate(empty)
+    calls = []
+    client = SyncClient(CRED, opener=_opener(calls, [{"syncId": "s1"}, {"committed": True}]))
+    result, rejected = client.push(empty)
+    assert result == {"committed": True} and rejected == []
+    assert [c[0].rsplit("/", 1)[-1] for c in calls] == ["resource-syncs", "commit"]
+
+
 def test_sync_aborts_on_failure_and_never_leaks_token():
     err = urllib.error.HTTPError("u", 403, "no", {}, None)
     err.read = lambda: b"denied"

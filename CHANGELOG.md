@@ -23,6 +23,7 @@ Agent triggers, event envelopes and agent templates (agent-package INTERFACE 1, 
 
 ### Fixed
 
+- **Empty discovery** (D160): an `rw.discovery.v1` sync may have no batches (`batches` lost `minItems: 1`), so a discovery that finds nothing (empty or all-forbidden account; the connection root is no longer an item) is a valid sync. `SyncClient.push` already handles it (open, commit).
 - **Lease output kinds**: `lease.schema.json` limited a task output `kind` to `rw.discovery.summary.v1` and `rw.access.v1`, so papi's lease check rejected every run of a task with an `rw.events.v1` output. It now allows the same kinds as `compiled-plugin` (adds `rw.events.v1`, `rw.filter.v1`, `rw.objects.v1`, `rw.cases.v1`); a test keeps the two enums equal.
 
 ## 0.7.0 (2026-11-30)
