@@ -64,7 +64,8 @@ def test_discovery(out: Path) -> None:
         "task": "discover",
         "schedule": "*/15 * * * *",
     }
-    assert (d / "types.yaml").read_text() == (SRC / "integration/types.yaml").read_text()
+    # D160: the root type and its root keys are gone; its children have no parent
+    assert load(d / "types.yaml") == {"types": {"thing": {"plural": "things"}}}
     assert (d / "relationships.yaml").is_file() and (d / "attributes.yaml").is_file()
     assert (d / "schemas/thing-summary.v1.json").is_file()
     assert (d / "scripts/discover.py").is_file() and (d / "lib/acme_base").is_dir()
@@ -275,3 +276,40 @@ def test_non_root_types_without_discover_task_keep_discovery_folder(tmp_path: Pa
     out, result = _no_discover(tmp_path, types)
     assert (out / "discovery/acme/types.yaml").is_file()
     assert any("no discover task" in w for w in result.warnings)
+
+
+# -- D160 ------------------------------------------------------------------------------------
+
+
+def test_root_type_and_keys_are_dropped(out: Path) -> None:
+    text = (out / "discovery/acme/types.yaml").read_text()
+    for gone in ("workspace", "root", "rootKey", "canonicalKey", "parent"):
+        assert gone not in text
+
+
+def test_applies_to_root_type_becomes_the_bare_connector(out: Path) -> None:
+    assert "types: [acme]" in (out / "skills/acme-base/SKILL.md").read_text()
+
+
+def test_root_references_in_facets_and_knowledge(tmp_path: Path) -> None:
+    src = tmp_path / "src"
+    shutil.copytree(SRC, src)
+    (src / "integration/types.yaml").write_text(
+        "types:\n  # canonicalKey: the id\n  workspace: { root: true, rootKey: id, "
+        "canonicalKey: wid, plural: workspaces }\n"
+        "  thing: { parent: workspace, plural: things, aliases: [t] }\n"
+    )
+    facets = src / "integration/facets.yaml"
+    facets.write_text(facets.read_text() + "\n# x\n")
+    (src / "knowledge").mkdir()
+    (src / "knowledge/k.md").write_text(
+        "---\nname: k\nappliesTo:\n  types: [acme/workspace, acme/thing]\n---\nroot.canonicalKey\n"
+    )
+    result = upconvert_to_v2_dir(src, tmp_path / "o")
+    o = tmp_path / "o"
+    assert (o / "discovery/acme/types.yaml").read_text() == (
+        "types:\n  thing: { plural: things, aliases: [t] }\n"
+    )
+    assert "types: [acme, acme/thing]" in (o / "knowledge/k.md").read_text()
+    assert any("dropped root type 'workspace'" in n for n in result.notes)
+    assert any("knowledge/k.md" in w and "canonicalKey" in w for w in result.warnings)

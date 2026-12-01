@@ -1,2 +1,2 @@
 types:
-  widget: { parent: demo, plural: widgets }
+  widget: { plural: widgets }

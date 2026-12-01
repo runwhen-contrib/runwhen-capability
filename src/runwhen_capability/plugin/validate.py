@@ -110,6 +110,8 @@ place of `skills/<skill>/` and `integration/`. On top:
 - E_UNIT_NAME_CLASH -- a skill named like a v2 folder (`connector-<n>`, `discovery-<n>`,
   `event-<n>`): they would share task refs.
 - E_TASK_EXPLORE_READONLY -- a task with `explore: true` that is not `readOnly: true`.
+- W_ROOT_DEPRECATED (warning) -- a v2 plugin's types.yaml declares a `root: true` type: D160
+  makes the root `<connector>/connection`, synthesised; still accepted this release.
 - W_ROLE_DEPRECATED (warning) -- `runwhen.role` in a SKILL.md of a v2 plugin: the folder gives
   a task its role.
 - E_EVENT -- an `events/<n>/` that `runwhen_capability.events` refuses (`load_event_dir`), or
@@ -193,6 +195,7 @@ E_TASK_EXPLORE_READONLY = "E_TASK_EXPLORE_READONLY"
 E_EVENT = "E_EVENT"
 E_EVENTS_UNAVAILABLE = "E_EVENTS_UNAVAILABLE"
 W_ROLE_DEPRECATED = "W_ROLE_DEPRECATED"
+W_ROOT_DEPRECATED = "W_ROOT_DEPRECATED"
 W_TRIGGER_EVENTS_OUTPUT = "W_TRIGGER_EVENTS_OUTPUT"
 W_TASK_CREATES_OBJECTS = "W_TASK_CREATES_OBJECTS"
 W_DEPENDENCY_UNUSED = "W_DEPENDENCY_UNUSED"
@@ -486,6 +489,16 @@ class _Validator:
             return
         file = self.key_file("types")
         roots = [n for n, d in types.items() if isinstance(d, dict) and d.get("root") is True]
+        if self.tree.layout == "v2":
+            for n in roots:
+                if n != "connection":  # `connection` is the synthesised root
+                    self.add(
+                        W_ROOT_DEPRECATED,
+                        file,
+                        _pointer("types", n, "root"),
+                        f"type {n!r}: `root: true` is deprecated (D160): the root is the "
+                        "synthesised `connection` type; drop it and the root type",
+                    )
         external_parent = False
         for name, definition in types.items():
             if not isinstance(definition, dict) or definition.get("root") is True:
@@ -1191,9 +1204,10 @@ class _Validator:
 
     def check_types(self, file: str, pointer: str, types: Any) -> None:
         for i, ref in enumerate(_sequence(types)):
-            if not isinstance(ref, str) or "/" not in ref:
+            if not isinstance(ref, str) or not ref:
                 continue
-            platform, _, type_name = ref.partition("/")
+            # D160: a bare `<platform>` is an alias for `<platform>/connection`
+            platform, _, type_name = ref.partition("/") if "/" in ref else (ref, "/", "connection")
             where = f"{pointer}/{i}"
             if self.types_unknowable:
                 continue

@@ -107,8 +107,9 @@ def test_connector_and_discovery_fold_into_the_integration():
         "discovery": {"task": "discovery-inventory/discover", "schedule": "*/15 * * * *"},
     }
     assert "check" not in integration
-    assert set(integration["types"]) == {"demo", "widget"}
-    assert integration["types"]["demo"]["root"] is True  # synthesised: named after the connector
+    assert set(integration["types"]) == {"connection", "widget"}
+    assert integration["types"]["connection"]["plural"] == "connections"  # synthesised (D160)
+    assert integration["types"]["widget"]["parent"] == "connection"  # no parent: under the root
     assert integration["facets"][0]["populator"]["task"] == "discovery-inventory/discover"
     assert [r["id"] for r in integration["rules"]] == ["demo.widget-owns-widget"]
     tree = load_dir(V2)
@@ -116,7 +117,7 @@ def test_connector_and_discovery_fold_into_the_integration():
     assert tree.integration_sources["authMethods"] == "connectors/demo/connector.yaml"
 
 
-def test_an_explicit_root_is_kept_and_not_doubled(events):
+def test_an_explicit_root_is_kept_not_doubled_and_warned(events):
     entries = put(
         v2_entries(),
         "discovery/inventory/types.yaml",
@@ -125,6 +126,7 @@ def test_an_explicit_root_is_kept_and_not_doubled(events):
     )
     assert errors(entries) == []
     assert set(load_dir_entries(entries).integration["types"]) == {"site", "widget"}
+    assert "W_ROOT_DEPRECATED" in [d.code for d in validate_entries(entries)]
 
 
 def load_dir_entries(entries):
@@ -136,7 +138,7 @@ def load_dir_entries(entries):
 def test_a_connector_without_discovery_has_no_types(events):
     entries = [e for e in v2_entries() if not e.path.startswith("discovery/")]
     tree = load_dir_entries(entries)
-    assert "types" not in tree.integration
+    assert set(tree.integration["types"]) == {"connection"}  # the root even with no discovery
     assert "discovery" not in tree.integration["entryPoints"]
     assert codes(entries) == ["E_UNKNOWN_TYPE"]  # only the skill's appliesTo: it has no type now
 
@@ -569,3 +571,37 @@ def test_a_dir_outside_the_archive_fails_the_run_before_any_code_runs(tmp_path, 
     env = run_task("check-permissions", tmp_path, tamper={"dir": "../../elsewhere"})
     assert env["status"] == "failed"
     assert "task dir" in env["errors"][0]["message"]
+
+
+# -- D160: the root is <connector>/connection ---------------------------------------------------
+
+
+def test_applies_to_bare_connector_is_the_connection_type(events):
+    entries = edit(v2_entries(), "skills/demo-ops/SKILL.md", "[demo/widget]", "[demo]")
+    assert errors(entries) == []
+    entries = edit(v2_entries(), "skills/demo-ops/SKILL.md", "[demo/widget]", "[demo/connection]")
+    assert errors(entries) == []
+
+
+def test_applies_to_unknown_bare_platform_is_an_error(events):
+    entries = edit(v2_entries(), "skills/demo-ops/SKILL.md", "[demo/widget]", "[nope]")
+    assert codes(entries) == ["E_UNKNOWN_PLATFORM"]
+
+
+def test_a_declared_connection_type_is_not_doubled(events):
+    entries = put(
+        v2_entries(),
+        "discovery/inventory/types.yaml",
+        "types:\n  connection: { root: true, rootKey: connection, plural: connections }\n"
+        "  widget: { parent: connection, plural: widgets }\n",
+    )
+    assert errors(entries) == []
+    assert list(load_dir_entries(entries).integration["types"]) == ["connection", "widget"]
+
+
+def test_an_extending_plugin_gets_no_synthesised_root(events):
+    from runwhen_capability.plugin.layout import _synthesise_root
+
+    integration = {"types": {"widget": {"parent": "base/thing", "plural": "widgets"}}}
+    _synthesise_root(integration, "demo", {"extends": {"base": "^1"}})
+    assert list(integration["types"]) == ["widget"]

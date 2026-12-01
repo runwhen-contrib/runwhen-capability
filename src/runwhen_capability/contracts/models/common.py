@@ -58,6 +58,14 @@ class QualifiedType(RootModel[str]):
     )
 
 
+class AppliesToType(RootModel[str]):
+    root: str = Field(
+        ...,
+        description="<integration>/<type>, or a bare <integration> (D160: an alias for <integration>/connection)",
+        pattern="^[a-z0-9]+(-[a-z0-9]+)*(/[a-z0-9]+([.-][a-z0-9]+)*)?$",
+    )
+
+
 class TypeRef(RootModel[str]):
     root: str = Field(
         ...,
@@ -222,7 +230,7 @@ class AppliesTo(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
     )
-    types: list[QualifiedType] = Field(..., min_length=1)
+    types: list[AppliesToType] = Field(..., min_length=1)
     labels: Labels | None = None
 
 

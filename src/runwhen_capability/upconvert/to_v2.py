@@ -5,6 +5,7 @@
     integration/integration.yaml  -> connectors/<platform>/connector.yaml (+ auth/, schemas/)
     integration/{types,facets,dependencies}.yaml
                                   -> discovery/<platform>/{types,attributes,relationships}.yaml
+                                     (D160: without the root type, which is `<platform>/connection`)
     entryPoints.discovery         -> discovery/<platform>/discovery.yaml
     triggers.<n>                  -> events/<platform>-<n>/event.yaml
     agents/                       -> templates/agents/
@@ -260,6 +261,87 @@ class _Target:
         return task_ref(self.kind_dir, self.name, task)
 
 
+# ---------------------------------------------------------------------------------- D160 roots
+
+_ROOT_KEYS = ("root", "rootKey", "canonicalKey")
+
+
+def _drop_root_type(text: str, root: str) -> str:
+    """types.yaml text without the root type's entry (and the comment lines right above it)."""
+    lines = _lines(text)
+    for i, line in enumerate(lines):
+        m = re.match(rf"^(\s+){re.escape(root)}:(.*)$", line)
+        if not m:
+            continue
+        indent = len(m.group(1))
+        end = i + 1
+        if not m.group(2).strip():  # block style: the more-indented lines belong to it
+            while end < len(lines) and (
+                not lines[end].strip() or len(lines[end]) - len(lines[end].lstrip()) > indent
+            ):
+                end += 1
+        start = i
+        while start > 0 and re.match(rf"^\s{{{indent}}}#", lines[start - 1]):
+            start -= 1
+        return "".join(lines[:start] + lines[end:])
+    return text
+
+
+def _strip_root_keys(text: str, root: str) -> str:
+    """types.yaml text without `root`/`rootKey`/`canonicalKey` and without `parent: <root>`."""
+    flow = r"(\[[^\]]*\]|\"[^\"]*\"|[^,}\s]+)"
+    out = []
+    for line in _lines(text):
+        if "{" in line:
+            for key in _ROOT_KEYS:
+                line = re.sub(rf"(?<=[{{ ]){key}: {flow}, ", "", line)
+                line = re.sub(rf", {key}: {flow}(?= *[,}}])", "", line)
+            line = re.sub(rf"(?<=[{{ ])parent: {re.escape(root)}, ", "", line)
+            line = re.sub(rf", parent: {re.escape(root)}(?= *[,}}])", "", line)
+        elif re.match(rf"^\s+(?:{'|'.join(_ROOT_KEYS)}): ", line) or re.match(
+            rf"^\s+parent: {re.escape(root)}\s*(#.*)?$", line
+        ):
+            continue
+        out.append(line)
+    return "".join(out)
+
+
+def _types_without_root(doc: dict, root: str) -> dict:
+    types = {}
+    for name, d in (doc.get("types") or {}).items():
+        if name == root:
+            continue
+        d = {k: v for k, v in d.items() if k not in _ROOT_KEYS}
+        if d.get("parent") == root:
+            del d["parent"]
+        types[name] = d
+    return {**doc, "types": types}
+
+
+def _local_root_to_connection(text: str, root: str) -> str:
+    """attributes/relationships text: the root type named in a `types: [..]` list (a type of
+    this plugin, so bare) is now `connection`."""
+    out = []
+    for line in _lines(text):
+        if re.search(r"\btypes:\s*\[", line):
+            line = re.sub(rf"(?<![\w-]){re.escape(root)}(?![\w-])", "connection", line)
+        out.append(line)
+    return "".join(out)
+
+
+def _applies_to_bare(text: str, platform: str, root: str) -> str:
+    """front matter of a SKILL.md / knowledge / rule: `<platform>/<root>` is `<platform>`."""
+    if not text.startswith("---\n"):
+        return text
+    end = text.find("\n---", 4)
+    if end < 0:
+        return text
+    rx = re.compile(rf"(?<![\w./-]){re.escape(platform)}/{re.escape(root)}(?![\w/-])")
+    lines = _lines(text[: end + 1])
+    lines = [rx.sub(platform, ln) if re.search(r"types:|^\s*-\s", ln) else ln for ln in lines]
+    return "".join(lines) + text[end + 1 :]
+
+
 class _Converter:
     def __init__(self, root: Path) -> None:
         self.root = root
@@ -269,6 +351,7 @@ class _Converter:
         self._moved_out: dict[str, set[str]] = {}
         self._moved_tasks: dict[str, set[str]] = {}
         self._dirty: set[str] = set()
+        self.root_type: tuple[str, str] | None = None  # (platform, the old root type's name)
 
     # -- plumbing -----------------------------------------------------------------------------
 
@@ -441,6 +524,15 @@ class _Converter:
                     "discovery later)"
                 )
 
+        if (integ / "types.yaml").is_file():
+            roots = [
+                n
+                for n, d in ((_load(integ / "types.yaml") or {}).get("types") or {}).items()
+                if isinstance(d, dict) and d.get("root") is True
+            ]
+            if roots:
+                self.root_type = (platform, roots[0])
+
         # connector.yaml: today's integration.yaml minus platform/entryPoints/triggers
         out = []
         for key, chunk in _split_top_level(main.read_text(encoding="utf-8")):
@@ -474,6 +566,12 @@ class _Converter:
             for old, new in disc_files.items():
                 if (integ / old).is_file():
                     text = (integ / old).read_text(encoding="utf-8")
+                    if old == "types.yaml":
+                        text = self.drop_root_type(platform, text)
+                    elif self.root_type:
+                        text = _local_root_to_connection(text, self.root_type[1])
+                    if not text:
+                        continue
                     disc_text += text
                     self.write(d_dir / new, text)
             self.note(f"integration/ types, facets, dependencies -> discovery/{platform}/")
@@ -531,6 +629,58 @@ class _Converter:
             self.tasks_file(skill).mark_explore(task)
             self._dirty.add(skill)
             self.note(f"skills/{skill}/{task}: entryPoints.cli -> explore: true")
+
+    def drop_root_type(self, platform: str, text: str) -> str:
+        """types.yaml text for discovery/: D160 -- no root type (the connection is the root), no
+        `root`/`rootKey`/`canonicalKey`, no `parent: <root>`. "" when no type is left."""
+        if not self.root_type:
+            return text
+        root = self.root_type[1]
+        doc = yaml.safe_load(text) or {}
+        expected = _types_without_root(doc, root)
+        new = _strip_root_keys(_drop_root_type(text, root), root)
+        try:
+            same = (yaml.safe_load(new) or {}) == expected
+        except yaml.YAMLError:
+            same = False
+        if not same:
+            new = _dump(expected)
+            self.result.warnings.append(
+                "types.yaml could not be edited as text for D160; the file was re-dumped "
+                "(comments lost)"
+            )
+        self.note(
+            f"types.yaml: dropped root type {root!r} and root/rootKey/canonicalKey; types under "
+            f"it now hang under {platform}/connection (D160)"
+        )
+        return new if expected["types"] else ""
+
+    def rewrite_root_refs(self) -> None:
+        """D160: appliesTo entries naming the old root type name the bare connector."""
+        if not self.root_type:
+            return
+        platform, root = self.root_type
+        for pattern in ("skills/*/SKILL.md", "knowledge/*.md", "rules/*.md"):
+            for md in sorted(self.root.glob(pattern)):
+                text = md.read_text(encoding="utf-8")
+                new = _applies_to_bare(text, platform, root)
+                if new != text:
+                    md.write_text(new, encoding="utf-8")
+                    self.note(
+                        f"{md.relative_to(self.root)}: appliesTo {platform}/{root} -> {platform}"
+                    )
+        hits = sorted(
+            str(path.relative_to(self.root))
+            for path in self.root.rglob("*")
+            if path.is_file()
+            and ".git" not in path.relative_to(self.root).parts
+            and path.suffix in (".py", ".yaml", ".yml", ".md", ".json", ".sh")
+            and "canonicalKey" in path.read_text(encoding="utf-8", errors="replace")
+        )
+        if hits:
+            self.result.warnings.append(
+                "root.canonicalKey is gone (D160); rewrite by hand in: " + ", ".join(hits)
+            )
 
     @staticmethod
     def _referenced(text: str, schemas: Path, files: set[str]) -> set[str]:
@@ -717,6 +867,7 @@ def convert_in_place(root: Path) -> V2Result:
     conv.move_agents()
     conv.drop_roles()
     conv.rewrite_refs()
+    conv.rewrite_root_refs()
     return conv.result
 
 

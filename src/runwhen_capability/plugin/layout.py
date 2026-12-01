@@ -12,8 +12,8 @@ understand, so their rules stay in one place:
 - connector.yaml becomes the integration (`platform` is the connector folder name; `check`
   becomes `entryPoints.permissionCheck`); discovery.yaml's `task` and `schedule` become
   `entryPoints.discovery`; types / attributes / relationships become `types` / `facets` /
-  `edgeTypes` + `rules`. The root is synthesised until D160: a discovery with types but no
-  `root: true` type gets one named after the connector.
+  `edgeTypes` + `rules`. The root is synthesised (D160): every connector gets a
+  `connection` type (plural `connections`) that parentless types hang under.
 - Each connector, discovery and event folder is a *unit*: a `SkillTree` without a SKILL.md,
   in `PluginTree.units` (never in `skills`, so it never reaches the agent skill index). Its
   name is `<kind>-<folder>` (`connector-linear`, `discovery-kubernetes`, `event-issue-changed`),
@@ -49,6 +49,7 @@ E_LAYOUT = "E_LAYOUT"
 
 INTEGRATION_API_VERSION = "runwhen.com/integration/v1"
 CONNECTOR_API_VERSION = "runwhen.com/connector/v1"
+CONNECTION_TYPE = "connection"  # D160: the synthesised root type of every connector
 DISCOVERY_API_VERSION = "runwhen.com/discovery/v1"
 
 # folder -> unit kind (the prefix of the unit name)
@@ -252,6 +253,8 @@ def _fold_integration(
             entry_points,
             diags,
         )
+    if not discoveries:
+        _synthesise_root(integration, connector, plugin)
     if entry_points:
         integration["entryPoints"] = entry_points
         sources.setdefault("entryPoints", file)
@@ -336,19 +339,25 @@ def _qualify_populator_tasks(attributes: Mapping, unit: str) -> None:
 
 
 def _synthesise_root(integration: MutableMapping, connector: str, plugin: Mapping | None) -> None:
-    """Until D160 (the root is the connection) a discovery's types need a root: add one named
-    after the connector unless a type already is the root, the plugin extends another one (its
-    types chain to that plugin's), or the connector's name is taken."""
+    """D160: a connection's root type is `<connector>/connection` (plural `connections`).
+    Add it whenever the plugin has a connector (even with no discovery), unless the plugin
+    extends another one (its types chain to that plugin's), declares a `connection` type
+    itself, or still declares a root of its own (deprecated, kept this release). A type with
+    no parent then hangs under the synthesised root."""
     types = integration.get("types")
-    if not isinstance(types, dict) or not types:
-        return
+    types = types if isinstance(types, dict) else {}
     if any(isinstance(d, dict) and d.get("root") is True for d in types.values()):
         return
-    if (plugin or {}).get("extends") or connector in types:
+    if (plugin or {}).get("extends") or CONNECTION_TYPE in types:
         return
     integration["types"] = {
-        connector: {"root": True, "rootKey": "connection", "plural": connector},
-        **types,
+        CONNECTION_TYPE: {"root": True, "rootKey": "connection", "plural": "connections"},
+        **{
+            name: (
+                {**d, "parent": CONNECTION_TYPE} if isinstance(d, dict) and "parent" not in d else d
+            )
+            for name, d in types.items()
+        },
     }
 
 
