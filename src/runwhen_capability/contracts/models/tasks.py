@@ -97,6 +97,10 @@ class Task(BaseModel):
     title: str = Field(..., max_length=80, min_length=1)
     description: str = Field(..., max_length=1024, min_length=1)
     script: str = Field(..., max_length=255, pattern="^scripts/[^\\\\]+$")
+    explore: bool | None = Field(
+        None,
+        description="the agent's fallback task: must be readOnly; every run counts as a gap signal (D152)",
+    )
     readOnly: bool
     effects: list[Effect] | None = Field(None, min_length=1)
     destructive: bool | None = None

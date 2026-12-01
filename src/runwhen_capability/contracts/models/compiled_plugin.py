@@ -113,6 +113,11 @@ class Task(BaseModel):
     runtime: str | None = Field(None, pattern="^[a-z0-9]+(-[a-z0-9]+)*@[0-9]+$")
     role: Role | Role1 | None = None
     appliesTo: common.AppliesTo | None = None
+    dir: common.TaskDir | None = None
+    explore: bool | None = Field(
+        None,
+        description="the agent's fallback task: must be readOnly; every run counts as a gap signal (D152)",
+    )
     readOnly: bool
     effects: list[Effect] | None = Field(None, min_length=1)
     destructive: bool | None = None
@@ -229,6 +234,11 @@ class CompiledTask(BaseModel):
     runtime: str | None = Field(None, pattern="^[a-z0-9]+(-[a-z0-9]+)*@[0-9]+$")
     role: Role2 | Role3 | None = None
     appliesTo: common.AppliesTo | None = None
+    dir: common.TaskDir | None = None
+    explore: bool | None = Field(
+        None,
+        description="the agent's fallback task: must be readOnly; every run counts as a gap signal (D152)",
+    )
     readOnly: bool
     effects: list[Effect] | None = Field(None, min_length=1)
     destructive: bool | None = None
@@ -319,6 +329,11 @@ class Integration(BaseModel):
         extra="forbid",
     )
     definition: integration_1.Integration
+    dir: str | None = Field(
+        None,
+        description="v2 layout only: the connector folder that relative file refs of `definition` (auth method scripts) resolve against; omitted means integration/",
+        pattern="^connectors/[a-z0-9][a-z0-9-]*$",
+    )
     permissionSchema: dict[str, Any] | None = None
     facetSchemas: dict[str, dict[str, Any]] | None = None
 

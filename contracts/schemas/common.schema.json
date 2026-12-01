@@ -84,6 +84,12 @@
       "pattern": "^[a-z0-9]+(-[a-z0-9]+)*/[a-z0-9]+(-[a-z0-9]+)*$",
       "description": "<skill>/<task> inside one plugin"
     },
+    "taskDir": {
+      "type": "string",
+      "pattern": "^(skills|connectors|discovery|events)/[a-z0-9][a-z0-9-]*$",
+      "maxLength": 80,
+      "description": "plugin-root folder of a task's tasks.yaml, scripts/ and lib/; omitted for a skill task means skills/<skill>"
+    },
     "fullTaskRef": {
       "type": "string",
       "pattern": "^[a-z0-9]+(-[a-z0-9]+)*:[a-z0-9]+(-[a-z0-9]+)*(/[a-z0-9]+(-[a-z0-9]+)*)?$",

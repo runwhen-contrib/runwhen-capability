@@ -146,6 +146,7 @@ class Task(BaseModel):
     name: common.Slug
     hash: common.Sha256
     script: common.RelPath
+    dir: common.TaskDir | None = None
     readOnly: bool
     dryRun: bool | None = None
 

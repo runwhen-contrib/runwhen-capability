@@ -106,6 +106,10 @@
           "pattern": "^scripts/[^\\\\]+$",
           "maxLength": 255
         },
+        "explore": {
+          "type": "boolean",
+          "description": "the agent's fallback task: must be readOnly; every run counts as a gap signal (D152)"
+        },
         "readOnly": {
           "type": "boolean"
         },
