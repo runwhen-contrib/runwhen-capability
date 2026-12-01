@@ -53,9 +53,12 @@ if _rw_lib not in _rw_sys.path:
 
 
 def task_ref(kind_dir: str, name: str, task: str) -> str:
-    """The ref a moved task is known by after the move. PROVISIONAL: the compiled ref scheme is
-    S1's call; this is the only place that builds it."""
-    return f"{kind_dir}/{name}/{task}"
+    """The ref a moved task is known by after the move: `<kind>-<folder>/<task>`, the unit name the
+    v2 loader gives the folder (`plugin.layout.unit_name`), so `connectors/linear` + `check` is
+    `connector-linear/check`. The only place upconvert builds a moved task's ref."""
+    from runwhen_capability.plugin.layout import unit_name
+
+    return f"{unit_name(kind_dir, name)}/{task}"
 
 
 @dataclass

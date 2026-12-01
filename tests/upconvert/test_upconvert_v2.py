@@ -69,7 +69,7 @@ def test_discovery(out: Path) -> None:
     assert (d / "schemas/thing-summary.v1.json").is_file()
     assert (d / "scripts/discover.py").is_file() and (d / "lib/acme_base").is_dir()
     # the rollup task reference follows the moved task
-    assert "task: discovery/acme/discover" in (d / "attributes.yaml").read_text()
+    assert "task: discovery-acme/discover" in (d / "attributes.yaml").read_text()
 
 
 def test_event_and_mixed_skill(out: Path) -> None:
@@ -134,13 +134,13 @@ def test_explore_roles_agents_and_refs(out: Path) -> None:
     assert cli["explore"] is True and cli["readOnly"] is True
     md = (out / "skills/acme-base/SKILL.md").read_text()
     assert "role:" not in md and "appliesTo" in md
-    assert "discovery/acme/discover" in md and "connectors/acme/check" in md
+    assert "discovery-acme/discover" in md and "connector-acme/check" in md
     assert "role" not in (out / "skills/acme-only-discovery/SKILL.md").read_text()
     assert not (out / "agents").exists()
     agent = (out / "templates/agents/ops/agent.md").read_text()
-    assert "acme:connectors/acme/check" in agent and "acme:acme-base/write-thing" in agent
+    assert "acme:connector-acme/check" in agent and "acme:acme-base/write-thing" in agent
     subs = (out / "templates/agents/ops/subscriptions.yaml").read_text()
-    assert "task: acme:connectors/acme/check" in subs
+    assert "task: acme:connector-acme/check" in subs
     assert "acme-base/check" in (out / "CHANGELOG.md").read_text()  # history untouched
 
 
@@ -175,8 +175,8 @@ def test_idempotent(tmp_path: Path, capsys) -> None:
 def test_cli_prints_ref_mapping_and_checks_flags(tmp_path: Path, capsys) -> None:
     assert main(["upconvert", "--layout", "v2", str(SRC), "--out", str(tmp_path / "o")]) == 0
     printed = capsys.readouterr().out
-    assert "acme-base/check -> connectors/acme/check" in printed
-    assert "acme-base/poll-things -> events/acme-thing-changed/poll-things" in printed
+    assert "acme-base/check -> connector-acme/check" in printed
+    assert "acme-base/poll-things -> event-acme-thing-changed/poll-things" in printed
     assert main(["upconvert", "--layout", "v2", str(SRC)]) == 2  # needs --out or --in-place
     assert main(["upconvert", str(SRC)]) == 2  # classic needs --into
     assert main(["upconvert", "--layout", "v2", str(SRC), "--out", str(tmp_path / "o")]) == 1
