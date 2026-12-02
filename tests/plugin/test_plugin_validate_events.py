@@ -121,7 +121,7 @@ def test_duplicate_event_name_is_e_event():
 def template(event_key: str, event_type: str, match: str = ""):
     entries = with_event()
     for name, text in {
-        "agent.md": "---\ntitle: T\ndescription: D\nmodels: { primary: standard }\n"
+        "agent.md": "---\ntitle: T\ndescription: D\nmodels: { primary: chat }\n"
         "connections: [{{params.connection}}]\n---\nHandle.\n",
         "subscriptions.yaml": f'- {event_key}: "{{{{params.connection}}}}/{event_type}"\n{match}',
         "params.yaml": "params:\n  - { name: connection, title: Cluster, type: connection }\n",

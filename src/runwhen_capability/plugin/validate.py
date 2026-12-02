@@ -102,6 +102,10 @@ Semantic (errors unless noted)
   a subscription's `event` / `trigger` that is not `{{params.<connection param>}}/<type>` of a
   trigger or event of this plugin, or a `match` key that is not a `matchFields` name of the
   plugin's `events/<n>/` event it names.
+  E_MODEL_TIER -- a `models.primary` / `models.helpers` value that is a single lowercase
+  word (`^[a-z]+$`) but not one of the platform tiers chat | reasoning | fast | judge |
+  summarize (anything else is a model id and passes); `standard` hints `chat`, `deep` hints
+  `reasoning`.
   E_AGENT_TEMPLATE_REF -- a `writes`, `writes_require_approval`, `filter`, `values_from` or
   `approvals` task of this plugin that it does not have (refs to other plugins and to the
   workspace are not checked).
@@ -198,6 +202,10 @@ E_AGENT_TEMPLATE = "E_AGENT_TEMPLATE"
 E_AGENT_TEMPLATE_PARAM = "E_AGENT_TEMPLATE_PARAM"
 E_AGENT_TEMPLATE_TRIGGER = "E_AGENT_TEMPLATE_TRIGGER"
 E_AGENT_TEMPLATE_REF = "E_AGENT_TEMPLATE_REF"
+E_MODEL_TIER = "E_MODEL_TIER"
+MODEL_TIERS = ("chat", "reasoning", "fast", "judge", "summarize")
+_TIER_HINTS = {"standard": "chat", "deep": "reasoning"}
+_TIER_WORD = re.compile(r"[a-z]+")
 E_UNIT_NAME_CLASH = "E_UNIT_NAME_CLASH"
 E_TASK_EXPLORE_READONLY = "E_TASK_EXPLORE_READONLY"
 W_ROLE_DEPRECATED = "W_ROLE_DEPRECATED"
@@ -1773,9 +1781,33 @@ class _Validator:
             self.add(E_YAML, file, None, f"not valid YAML 1.2 frontmatter: {exc}")
             return
         self.schema("agent-frontmatter", frontmatter, file)
+        self.check_model_tiers(file, frontmatter)
         for key in ("writes", "writes_require_approval"):
             for i, ref in enumerate(_sequence(frontmatter.get(key))):
                 self.check_task_ref(E_AGENT_TEMPLATE_REF, file, _pointer(key, i), ref)
+
+    def check_model_tiers(self, file: str, frontmatter: object) -> None:
+        """A `models` value that is one lowercase word is a tier and must be a platform tier;
+        anything else is a model id."""
+        models = _mapping(_mapping(frontmatter).get("models"))
+        values = [(("models", "primary"), models.get("primary"))]
+        values += [
+            (("models", "helpers", i), v) for i, v in enumerate(_sequence(models.get("helpers")))
+        ]
+        for path, value in values:
+            if not isinstance(value, str) or not _TIER_WORD.fullmatch(value):
+                continue
+            if value in MODEL_TIERS:
+                continue
+            hint = _TIER_HINTS.get(value)
+            self.add(
+                E_MODEL_TIER,
+                file,
+                _pointer(*path),
+                f"unknown model tier {value!r}; the tiers are {' | '.join(MODEL_TIERS)} "
+                "(any other value is taken as a model id)"
+                + (f"; use {hint!r} instead of {value!r}" if hint else ""),
+            )
 
     def check_agent_subscriptions(
         self, file: str, data: bytes, declared: dict[str, str] | None

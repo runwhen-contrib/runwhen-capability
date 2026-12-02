@@ -446,7 +446,7 @@
       "type": "string",
       "minLength": 1,
       "maxLength": 128,
-      "description": "a model id, or one of the tiers fast | standard | deep"
+      "description": "a model id, or one of the platform tiers chat | reasoning | fast | judge | summarize (a single lowercase word that is not a tier is rejected by `rwtask validate`, E_MODEL_TIER)"
     },
     "agentTaskRef": {
       "type": "string",

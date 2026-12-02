@@ -659,6 +659,15 @@ read from the `matchFields` paths of the payload. Agent `subscriptions.yaml` ite
 (primary) or `trigger:` (alias): exactly one of them. Additive: every document that validated
 before still does.
 
+### Agent model tiers
+
+An agent's `models.primary` / `models.helpers` is a model id or one of the platform tiers
+`chat | reasoning | fast | judge | summarize` (`embedding` is not offered: no agent field takes an
+embeddings model). A value that is a single lowercase word (`^[a-z]+$`: no digits, `-`, `.`, `/`
+or `:`) is a tier and must be in that set, else `rwtask validate` reports `E_MODEL_TIER`; any other
+value (`claude-sonnet-4-5`, `openai/gpt-4.1`) is a model id. The old tiers are gone: `standard` is
+now `chat`, `deep` is now `reasoning`.
+
 ## Agent triggers, events and templates (agent-package)
 
 > **Legacy for one release.** `integration.yaml` `triggers` are superseded by `events/<n>/event.yaml`
