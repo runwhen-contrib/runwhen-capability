@@ -342,7 +342,7 @@ class ObjectKind(RootModel[str]):
 class ModelChoice(RootModel[str]):
     root: str = Field(
         ...,
-        description="a model id, or one of the tiers fast | standard | deep",
+        description="a model id, or one of the platform tiers chat | reasoning | fast | judge | summarize (a single lowercase word that is not a tier is rejected by `rwtask validate`, E_MODEL_TIER)",
         max_length=128,
         min_length=1,
     )

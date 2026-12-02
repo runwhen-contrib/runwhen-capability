@@ -307,7 +307,7 @@ AGENT_MD = """\
 ---
 title: Pod responder
 description: Looks at changed pods.
-models: { primary: standard }
+models: { primary: chat }
 connections: [{{params.connection}}]
 writes: ["kubernetes:k8s-base/add-note"]
 writes_require_approval: ["kubernetes:k8s-base/add-note", "workspace:notify/page"]
@@ -411,7 +411,7 @@ def test_values_from_and_approvals_name_tasks_of_this_plugin():
 
 def test_agent_frontmatter_is_validated_after_substituting_params():
     """`connections: [{{params.connection}}]` is not YAML until substituted."""
-    agent = AGENT_MD.replace("models: { primary: standard }", "models: { primary: standard, x: 1 }")
+    agent = AGENT_MD.replace("models: { primary: chat }", "models: { primary: chat, x: 1 }")
     d = only(with_agent(files=template_files(agent=agent)), "E_SCHEMA")
     assert d.file == "agents/pods/agent.md"
     assert d.path == "/models"
@@ -562,3 +562,38 @@ def test_filter_inputs_params_are_declared():
     )
     d = only(with_agent(files=template_files(subscriptions=subs)), "E_AGENT_TEMPLATE_PARAM")
     assert "nope" in d.message
+
+
+def model_entries(models: str):
+    agent = AGENT_MD.replace("models: { primary: chat }", f"models: {models}")
+    return with_agent(files=template_files(agent=agent))
+
+
+@pytest.mark.parametrize("tier", ["chat", "reasoning", "fast", "judge", "summarize"])
+def test_each_platform_model_tier_validates(tier):
+    assert not [d for d in errors(model_entries(f"{{ primary: {tier} }}"))]
+
+
+@pytest.mark.parametrize("model", ["claude-sonnet-4-5", "openai/gpt-4.1", "gpt4", "us.anthropic:x"])
+def test_a_model_id_validates(model):
+    assert not [d for d in errors(model_entries(f"{{ primary: {model} }}"))]
+
+
+def test_helpers_may_mix_tiers():
+    assert not errors(model_entries("{ primary: chat, helpers: [fast, chat] }"))
+
+
+@pytest.mark.parametrize("old,new", [("standard", "chat"), ("deep", "reasoning")])
+def test_an_old_model_tier_is_an_error_with_a_hint(old, new):
+    d = only(model_entries(f"{{ primary: {old} }}"), "E_MODEL_TIER")
+    assert d.file == "agents/pods/agent.md"
+    assert d.path == "/models/primary"
+    assert f"use '{new}'" in d.message
+    assert "chat | reasoning | fast | judge | summarize" in d.message
+
+
+def test_an_unknown_model_tier_is_an_error():
+    d = only(model_entries("{ primary: chat, helpers: [fast, turbo] }"), "E_MODEL_TIER")
+    assert d.path == "/models/helpers/1"
+    assert "turbo" in d.message
+    assert "use " not in d.message

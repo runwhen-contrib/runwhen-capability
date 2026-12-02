@@ -7,6 +7,10 @@ with the wheel and sdist attached to the GitHub Release.
 
 Agent triggers, event envelopes and agent templates (agent-package INTERFACE 1, 3, 5; D143, D144, D147, D149). Additive in the schemas; `rwtask validate` adds two trigger rules that a 0.7.0 trigger can fail: a webhook trigger needs `refetch`, `parse` or `fieldPaths`, and a poll task needs an output of kind `rw.events.v1` (a plain `events` schema output only warns). Every plugin in runwhen-plugins still validates with no errors.
 
+### Changed
+
+- **BREAKING: agent model tiers are the platform's** (`models.primary` / `models.helpers`): `chat | reasoning | fast | judge | summarize` replace `fast | standard | deep`. A value that is a single lowercase word (`^[a-z]+$`) must be one of those tiers, else `rwtask validate` reports the new `E_MODEL_TIER` (a model id such as `claude-sonnet-4-5` or `openai/gpt-4.1` still passes). Migrate templates: `standard` -> `chat`, `deep` -> `reasoning`; `fast` is unchanged.
+
 ### Added
 
 - **Compiled `events` block** (D165; for papi): `compiled-plugin` gets an optional `events` object, one entry per `events/<folder>/` (both layouts): `{event, tasks, schemas}` = `event.yaml` and `tasks.yaml` parsed, and the folder's `schemas/*.json` parsed, keyed by folder-relative path (`schemas/issue-event.v1.json`). Omitted when there are no event folders, so such plugins compile byte-identically. Event tasks stay in `tasks[]`.
