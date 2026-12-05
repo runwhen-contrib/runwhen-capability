@@ -451,3 +451,51 @@ def test_from_legacy_carries_description_and_checks_the_poll_floor():
     with pytest.raises(EventError) as caught:
         EventSpec.from_legacy("issue.changed", block, "linear")
     assert [p.path for p in caught.value.problems] == ["/sources/poll/every"]
+
+
+# D169/D171: audited Slack ingress and identity claims, never authorization claims.
+def test_schema_and_model_accept_audited_slack_profile():
+    d = doc(UPDATED)
+    d["sources"]["webhook"].update(
+        auth={"type": "slack", "secret": "provided"}, ref="slack.message"
+    )
+    assert schema_errors(d) == []
+    assert EventSpec.model_validate(d).sources.webhook.auth.type.value == "slack"
+
+
+@pytest.mark.parametrize("profile", ["python", "slack-custom", "teams", "unknown"])
+def test_schema_rejects_unknown_verification_profiles(profile):
+    d = doc(UPDATED)
+    d["sources"]["webhook"]["auth"] = {"type": profile, "secret": "provided"}
+    assert schema_errors(d)
+
+
+def actor_event(actor):
+    event = envelope(spec_of(ASSIGNED), subject_key="k", kind="created", version="1", payload={})
+    event["actor"] = actor
+    return event
+
+
+def test_schema_accepts_optional_opaque_actor_identity():
+    actor = {"authority": "T0123", "id": "U0123"}
+    assert validate("rw.events.v1", [actor_event(actor)]) == []
+
+
+@pytest.mark.parametrize(
+    "actor",
+    [
+        {},
+        {"authority": "T1"},
+        {"id": "U1"},
+        {"authority": "", "id": "U1"},
+        {"authority": "T1", "id": ""},
+        {"authority": "T1", "id": 1},
+        {"authority": "T1", "id": "U1", "role": "admin"},
+        {"authority": "T1", "id": "U1", "email": "user@example.com"},
+        {"authority": "T1", "id": "U1", "runwhenId": "123"},
+        {"authority": "T" * 256, "id": "U1"},
+        {"authority": "T1", "id": "U" * 256},
+    ],
+)
+def test_schema_rejects_untrusted_authorization_claims_and_malformed_actor(actor):
+    assert validate("rw.events.v1", [actor_event(actor)])
