@@ -46,6 +46,7 @@ class HeaderName(RootModel[str]):
 class Type2(Enum):
     bearer = "bearer"
     hmac_sha256 = "hmac-sha256"
+    slack = "slack"
 
 
 class Secret(Enum):
@@ -146,7 +147,8 @@ class Event(BaseModel):
     title: str | None = Field(None, max_length=128, min_length=1)
     description: str | None = Field(None, max_length=1024, min_length=1)
     subject: common.Slug = Field(
-        ..., description="the subject type; one run per (workspace, subject key)"
+        ...,
+        description="the subject type; one open run per (workspace, agent, connection, subject type/key)",
     )
     payloadSchema: common.RelPath | None = Field(
         None,

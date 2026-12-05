@@ -84,6 +84,27 @@
       },
       "payload": {
         "type": "object"
+      },
+      "actor": {
+        "type": "object",
+        "description": "Optional initiating source actor, bound to authenticated connection authority. Identity only; never an authorization assertion.",
+        "properties": {
+          "authority": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          }
+        },
+        "required": [
+          "authority",
+          "id"
+        ],
+        "additionalProperties": false
       }
     },
     "required": [

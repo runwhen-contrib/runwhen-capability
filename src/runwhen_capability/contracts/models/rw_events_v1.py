@@ -29,6 +29,18 @@ class Kind(Enum):
     closed = "closed"
 
 
+class Actor(BaseModel):
+    """
+    Optional initiating source actor, bound to authenticated connection authority. Identity only; never an authorization assertion.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    authority: str = Field(..., max_length=255, min_length=1)
+    id: str = Field(..., max_length=255, min_length=1)
+
+
 class Event(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
@@ -45,6 +57,10 @@ class Event(BaseModel):
         None, max_length=50
     )
     payload: dict[str, Any] | None = None
+    actor: Actor | None = Field(
+        None,
+        description="Optional initiating source actor, bound to authenticated connection authority. Identity only; never an authorization assertion.",
+    )
 
 
 class Events(RootModel[list[Event]]):
