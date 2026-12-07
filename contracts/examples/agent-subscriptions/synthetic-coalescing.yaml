@@ -1,0 +1,5 @@
+# source: synthetic; explicit event-update coalescing opt-in
+- event: github-prod/activity.received
+  coalesceUpdates: true
+  session: fresh
+  mode: workspace.pr_review

@@ -155,6 +155,11 @@
           },
           "enabled": {
             "type": "boolean"
+          },
+          "coalesceUpdates": {
+            "type": "boolean",
+            "default": false,
+            "description": "Opt in to superseding pending opening/update episodes with newer direct updates; retain occurrence history and active work. A source-provided subject.external_id identifies accepted revisions."
           }
         },
         "additionalProperties": false,
