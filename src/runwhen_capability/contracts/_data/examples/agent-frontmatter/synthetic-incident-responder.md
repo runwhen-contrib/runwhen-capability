@@ -3,11 +3,10 @@
 title: Incident responder
 description: Triage new incidents and add a work note with the findings.
 prompt: append
-models: { primary: reasoning, helpers: [fast, claude-haiku-4-5] }
+models: { primary: reasoning, helpers: fast }
 connections: [servicenow-prod, prod-cluster]
 skills: { exclude: [kubectl-exec] }
-writes: ["servicenow:servicenow-base/add-work-note", "workspace:notify/page-oncall"]
-writes_require_approval: ["workspace:notify/page-oncall"]
+writes_without_approval: ["servicenow:servicenow-base/add-work-note"]
 settings: { servicenow-prod: { assignmentGroup: DB-Ops } }
 ---
 Triage the incident: read the linked resources and report the likely cause.
