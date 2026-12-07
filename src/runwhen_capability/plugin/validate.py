@@ -106,7 +106,7 @@ Semantic (errors unless noted)
   word (`^[a-z]+$`) but not one of the platform tiers chat | reasoning | fast | judge |
   summarize (anything else is a model id and passes); `standard` hints `chat`, `deep` hints
   `reasoning`.
-  E_AGENT_TEMPLATE_REF -- a `writes`, `writes_require_approval`, `filter`, `values_from` or
+  E_AGENT_TEMPLATE_REF -- a `writes_without_approval`, `filter`, `values_from` or
   `approvals` task of this plugin that it does not have (refs to other plugins and to the
   workspace are not checked).
 - E_SKILL_BODY_TOO_LONG -- a SKILL.md body is over 500 lines.
@@ -1782,18 +1782,17 @@ class _Validator:
             return
         self.schema("agent-frontmatter", frontmatter, file)
         self.check_model_tiers(file, frontmatter)
-        for key in ("writes", "writes_require_approval"):
-            for i, ref in enumerate(_sequence(frontmatter.get(key))):
-                self.check_task_ref(E_AGENT_TEMPLATE_REF, file, _pointer(key, i), ref)
+        for i, ref in enumerate(_sequence(frontmatter.get("writes_without_approval"))):
+            self.check_task_ref(
+                E_AGENT_TEMPLATE_REF, file, _pointer("writes_without_approval", i), ref
+            )
 
     def check_model_tiers(self, file: str, frontmatter: object) -> None:
         """A `models` value that is one lowercase word is a tier and must be a platform tier;
         anything else is a model id."""
         models = _mapping(_mapping(frontmatter).get("models"))
         values = [(("models", "primary"), models.get("primary"))]
-        values += [
-            (("models", "helpers", i), v) for i, v in enumerate(_sequence(models.get("helpers")))
-        ]
+        values.append((("models", "helpers"), models.get("helpers")))
         for path, value in values:
             if not isinstance(value, str) or not _TIER_WORD.fullmatch(value):
                 continue

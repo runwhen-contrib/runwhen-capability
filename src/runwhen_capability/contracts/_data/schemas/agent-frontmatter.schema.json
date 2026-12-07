@@ -29,11 +29,7 @@
           "$ref": "https://schemas.runwhen.com/common/v1.json#/$defs/modelChoice"
         },
         "helpers": {
-          "type": "array",
-          "items": {
-            "$ref": "https://schemas.runwhen.com/common/v1.json#/$defs/modelChoice"
-          },
-          "maxItems": 10
+          "$ref": "https://schemas.runwhen.com/common/v1.json#/$defs/modelChoice"
         }
       },
       "additionalProperties": false
@@ -59,20 +55,6 @@
       },
       "additionalProperties": false
     },
-    "writes": {
-      "type": "array",
-      "items": {
-        "$ref": "https://schemas.runwhen.com/common/v1.json#/$defs/agentTaskRef"
-      },
-      "uniqueItems": true
-    },
-    "writes_require_approval": {
-      "type": "array",
-      "items": {
-        "$ref": "https://schemas.runwhen.com/common/v1.json#/$defs/agentTaskRef"
-      },
-      "uniqueItems": true
-    },
     "settings": {
       "type": "object",
       "propertyNames": {
@@ -86,6 +68,17 @@
         }
       },
       "description": "<connection>: {<setting>: <value>}, the agent's own workspace connections only"
+    },
+    "avatar": {
+      "type": "string",
+      "maxLength": 500
+    },
+    "writes_without_approval": {
+      "type": "array",
+      "items": {
+        "$ref": "https://schemas.runwhen.com/common/v1.json#/$defs/agentTaskRef"
+      },
+      "uniqueItems": true
     }
   },
   "additionalProperties": false
