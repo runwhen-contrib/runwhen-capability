@@ -673,8 +673,8 @@ now `chat`, `deep` is now `reasoning`.
 > **Legacy for one release.** `integration.yaml` `triggers` are superseded by `events/<n>/event.yaml`
 > (section above); both validate in this release, and `EventSpec.from_legacy` converts one to the other.
 
-Additive in the schemas: every document that validated against them before still does. `rwtask
-validate` adds two trigger rules a 0.7.0 trigger can fail (a webhook trigger without `refetch`,
+Trigger schema additions preserve existing document shapes. `rwtask validate` adds two
+trigger rules a 0.7.0 trigger can fail (a webhook trigger without `refetch`,
 `parse` or `fieldPaths`; a poll task without a `rw.events.v1` output); every plugin in
 runwhen-plugins, Linear included, still validates with no errors. Implements agent-package
 INTERFACE 1, 3 and 5 (D143, D144, D147, D149).
@@ -697,12 +697,17 @@ INTERFACE 1, 3 and 5 (D143, D144, D147, D149).
   `actsOn: [<kind>]`, where a kind is `<integration>/<type>`. A task with `creates` should declare an
   output `objects` of kind `rw.objects.v1` (`W_TASK_CREATES_OBJECTS`). The compiled task carries both.
 - **Agent files** (`agent-frontmatter`, `agent-subscriptions`, `workspace-trigger` schemas): the
-  workspace's `.runwhen/agents/<name>/` and `.runwhen/triggers/<name>.yaml`.
+  workspace's `.runwhen/agents/<name>/` and `.runwhen/triggers/<name>.yaml`. Agent frontmatter
+  uses `writes_without_approval: [<plugin>:<skill>/<task>, ...]`: a write skips approval only
+  when its connection policy is `auto` and the task is listed. Writes omitted from the list
+  require approval. The retired `writes` and `writes_require_approval` fields are rejected.
+  `models.helpers` is one optional model-choice string; `avatar` is an optional string of at
+  most 500 characters. Skills support exclusions only (`skills.exclude`).
 - **Agent templates**: a plugin may ship `agents/<name>/{agent.md, subscriptions.yaml, params.yaml}`
   (`agent-template-params` schema: exactly one `connection` param). `rwtask validate` substitutes
   `{{params.*}}` with placeholders, checks the other two files against their schemas, requires each
   `trigger:` to be `{{params.<connection param>}}/<type>` of a trigger of the plugin, every
-  `{{params.x}}` to be declared, and the plugin's own tasks in `writes`, `writes_require_approval`,
+  `{{params.x}}` to be declared, and the plugin's own task references in `writes_without_approval`,
   `filter`, `values_from` and `approvals` to exist (`E_AGENT_TEMPLATE`, `_PARAM`, `_TRIGGER`, `_REF`).
 - **Builtin `webhook` integration** (`contracts/builtin/webhook/`): credential type `webhook/secret`
   (platform-generated), inputs `subjectKeyPath` (required) and the optional `*Path` ones, and one
