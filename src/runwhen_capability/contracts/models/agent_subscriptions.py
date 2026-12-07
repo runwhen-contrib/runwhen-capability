@@ -106,6 +106,10 @@ class AgentSubscriptions2(BaseModel):
         min_length=1,
     )
     enabled: bool | None = None
+    coalesceUpdates: bool | None = Field(
+        False,
+        description="Opt in to superseding pending opening/update episodes with newer direct updates; retain occurrence history and active work. A source-provided subject.external_id identifies accepted revisions.",
+    )
 
 
 class AgentSubscriptions3(BaseModel):
@@ -138,6 +142,10 @@ class AgentSubscriptions3(BaseModel):
         min_length=1,
     )
     enabled: bool | None = None
+    coalesceUpdates: bool | None = Field(
+        False,
+        description="Opt in to superseding pending opening/update episodes with newer direct updates; retain occurrence history and active work. A source-provided subject.external_id identifies accepted revisions.",
+    )
 
 
 class AgentSubscriptions(

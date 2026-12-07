@@ -597,3 +597,12 @@ def test_an_unknown_model_tier_is_an_error():
     assert d.path == "/models/helpers/1"
     assert "turbo" in d.message
     assert "use " not in d.message
+
+
+def test_agent_template_compiles_explicit_event_update_coalescing():
+    subscriptions = SUBSCRIPTIONS.replace("  match:", "  coalesceUpdates: true\n  match:")
+    doc = compile_entries(with_agent(files=template_files(subscriptions=subscriptions)))
+    assert (
+        load_yaml(doc["agents"]["pods"]["files"]["subscriptions.yaml"])[0]["coalesceUpdates"]
+        is True
+    )
