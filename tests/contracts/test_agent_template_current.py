@@ -57,3 +57,13 @@ def test_starter_cards_accept_exact_maximum_lengths():
 
 def test_chat_access_may_use_platform_default():
     assert validate("agent-subscriptions", [{"chat": {}}]) == []
+
+
+def test_current_agent_fields_work_together_with_starter_cards():
+    front = {
+        "avatar": "robot",
+        "models": {"primary": "chat", "helpers": "fast"},
+        "writes_without_approval": ["workspace:notify/page"],
+        "starters": [{"title": "Investigate", "hint": "Check workspace evidence"}],
+    }
+    assert validate("agent-frontmatter", front) == []

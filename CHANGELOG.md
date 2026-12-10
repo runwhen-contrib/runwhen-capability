@@ -9,6 +9,8 @@ Agent triggers, event envelopes and agent templates (agent-package INTERFACE 1, 
 
 ### Changed
 
+- **BREAKING: agent approval exemptions** use `writes_without_approval` instead of `writes` and `writes_require_approval`; both retired fields are rejected. All other writes require approval. `models.helpers` is one optional model choice, and `avatar` is an optional string (up to 500 characters). Skills remain exclusion-only.
+
 - **Agent chat access** now follows papi: `chat: {access: members|admins}` (default `members`) and optional `enabled`. Retired `users` / `groups` keys are rejected.
 
 - **BREAKING: agent model tiers are the platform's** (`models.primary` / `models.helpers`): `chat | reasoning | fast | judge | summarize` replace `fast | standard | deep`. A value that is a single lowercase word (`^[a-z]+$`) must be one of those tiers, else `rwtask validate` reports the new `E_MODEL_TIER` (a model id such as `claude-sonnet-4-5` or `openai/gpt-4.1` still passes). Migrate templates: `standard` -> `chat`, `deep` -> `reasoning`; `fast` is unchanged.

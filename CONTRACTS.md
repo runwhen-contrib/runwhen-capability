@@ -703,8 +703,8 @@ INTERFACE 1, 3 and 5 (D143, D144, D147, D149).
   `connection` param, with `params: []` for connectionless templates. `rwtask validate` substitutes
   `{{params.*}}` with placeholders, checks the other two files against their schemas, requires each
   `trigger:` to be `{{params.<connection param>}}/<type>` of a trigger of the plugin, every
-  `{{params.x}}` to be declared, and the plugin's own tasks in `writes`, `writes_require_approval`,
-  `filter`, `values_from` and `approvals` to exist (`E_AGENT_TEMPLATE`, `_PARAM`, `_TRIGGER`, `_REF`).
+  `{{params.x}}` to be declared, and the plugin's own tasks in `writes_without_approval`, `filter`,
+  `values_from` and `approvals` to exist (`E_AGENT_TEMPLATE`, `_PARAM`, `_TRIGGER`, `_REF`).
 - **Builtin `webhook` integration** (`contracts/builtin/webhook/`): credential type `webhook/secret`
   (platform-generated), inputs `subjectKeyPath` (required) and the optional `*Path` ones, and one
   `webhook` trigger (hmac-sha256, `X-RW-Signature`) whose `fieldPaths` come from those inputs.
@@ -718,3 +718,8 @@ at most 1000. `agent-subscriptions` chat entries use `chat: {access: members|adm
 chat `users` and `groups` keys are rejected. A connectionless agent template may declare
 `params: []`; connected templates retain at most one connection parameter, and event
 subscriptions still have to reference that declared connection parameter.
+
+Current agent frontmatter also preserves the runtime-pinned schema's optional `avatar`
+(string, at most 500 characters), scalar `models.helpers`, and `writes_without_approval`
+task refs. Retired `writes` / `writes_require_approval` fields and helper lists are rejected.
+The validator checks exemption refs and the helper tier using these current fields.

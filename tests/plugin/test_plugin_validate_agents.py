@@ -18,7 +18,7 @@ from _plugin_fixtures import (
     with_event_tasks,
 )
 
-from runwhen_capability.contracts import load_yaml
+from runwhen_capability.contracts import load_yaml, split_frontmatter
 from runwhen_capability.plugin import PluginInvalid, compile_entries, validate_entries
 
 INTEGRATION = "integration/integration.yaml"
@@ -309,8 +309,7 @@ title: Pod responder
 description: Looks at changed pods.
 models: { primary: chat }
 connections: [{{params.connection}}]
-writes: ["kubernetes:k8s-base/add-note"]
-writes_require_approval: ["kubernetes:k8s-base/add-note", "workspace:notify/page"]
+writes_without_approval: ["kubernetes:k8s-base/add-note", "workspace:notify/page"]
 ---
 Handle pods in {{params.namespace}}.
 """
@@ -388,7 +387,9 @@ def test_params_yaml_allows_at_most_one_connection_param():
 def test_connectionless_chat_template_compiles_with_starter_cards():
     agent = """---
 title: Workspace triage
-models: { primary: chat }
+avatar: robot
+models: { primary: chat, helpers: fast }
+writes_without_approval: ["workspace:notify/page"]
 starters:
   - { title: Investigate, hint: Check workspace evidence. }
 ---
@@ -404,7 +405,11 @@ Help workspace members investigate.
     assert errors(entries) == []
     compiled = compile_entries(entries)
     assert compiled["agents"]["pods"]["params"] == {"params": [], "approvals": []}
-    assert "starters:" in compiled["agents"]["pods"]["files"]["agent.md"]
+    front, _ = split_frontmatter(compiled["agents"]["pods"]["files"]["agent.md"])
+    assert front["avatar"] == "robot"
+    assert front["models"]["helpers"] == "fast"
+    assert front["writes_without_approval"] == ["workspace:notify/page"]
+    assert front["starters"] == [{"title": "Investigate", "hint": "Check workspace evidence."}]
 
 
 def test_param_names_are_unique():
@@ -497,22 +502,31 @@ def test_a_trigger_type_is_a_trigger_of_this_plugin():
     assert "pod.gone" in d.message
 
 
-def test_writes_name_tasks_of_this_plugin():
-    agent = AGENT_MD.replace(
-        'kubernetes:k8s-base/add-note"]\nwrites_require',
-        'kubernetes:k8s-base/nope"]\nwrites_require',
-    )
+def test_writes_without_approval_names_tasks_of_this_plugin():
+    agent = AGENT_MD.replace("kubernetes:k8s-base/add-note", "kubernetes:k8s-base/nope")
     d = only(with_agent(files=template_files(agent=agent)), "E_AGENT_TEMPLATE_REF")
     assert d.file == "agents/pods/agent.md"
-    assert d.path == "/writes/0"
+    assert d.path == "/writes_without_approval/0"
 
 
-def test_writes_require_approval_names_tasks_of_this_plugin():
-    agent = AGENT_MD.replace(
-        '"kubernetes:k8s-base/add-note", "workspace', '"kubernetes:k8s-base/zzz", "workspace'
-    )
-    d = only(with_agent(files=template_files(agent=agent)), "E_AGENT_TEMPLATE_REF")
-    assert d.path == "/writes_require_approval/0"
+@pytest.mark.parametrize("key", ["writes", "writes_require_approval"])
+def test_old_write_keys_are_rejected(key):
+    agent = AGENT_MD.replace("writes_without_approval:", f"{key}:")
+    only(with_agent(files=template_files(agent=agent)), "E_SCHEMA")
+
+
+def test_avatar_is_optional_string():
+    agent = AGENT_MD.replace("title: Pod responder", "title: Pod responder\navatar: robot")
+    assert errors(with_agent(files=template_files(agent=agent))) == []
+    agent = agent.replace("avatar: robot", "avatar: [robot]")
+    only(with_agent(files=template_files(agent=agent)), "E_SCHEMA")
+
+
+def test_skills_only_support_exclusions():
+    agent = AGENT_MD.replace("models:", "skills: {exclude: [k8s-base]}\nmodels:")
+    assert errors(with_agent(files=template_files(agent=agent))) == []
+    agent = agent.replace("exclude:", "include:")
+    only(with_agent(files=template_files(agent=agent)), "E_SCHEMA")
 
 
 def test_a_filter_names_a_task_of_this_plugin():
@@ -602,8 +616,13 @@ def test_a_model_id_validates(model):
     assert not [d for d in errors(model_entries(f"{{ primary: {model} }}"))]
 
 
-def test_helpers_may_mix_tiers():
-    assert not errors(model_entries("{ primary: chat, helpers: [fast, chat] }"))
+@pytest.mark.parametrize("helper", ["fast", "claude-haiku-4-5"])
+def test_helper_is_a_single_model_choice(helper):
+    assert not errors(model_entries(f"{{ primary: chat, helpers: {helper} }}"))
+
+
+def test_helper_list_is_rejected():
+    only(model_entries("{ primary: chat, helpers: [fast, chat] }"), "E_SCHEMA")
 
 
 @pytest.mark.parametrize("old,new", [("standard", "chat"), ("deep", "reasoning")])
@@ -616,8 +635,8 @@ def test_an_old_model_tier_is_an_error_with_a_hint(old, new):
 
 
 def test_an_unknown_model_tier_is_an_error():
-    d = only(model_entries("{ primary: chat, helpers: [fast, turbo] }"), "E_MODEL_TIER")
-    assert d.path == "/models/helpers/1"
+    d = only(model_entries("{ primary: chat, helpers: turbo }"), "E_MODEL_TIER")
+    assert d.path == "/models/helpers"
     assert "turbo" in d.message
     assert "use " not in d.message
 
