@@ -1,3 +1,0 @@
-# expect: /params does not contain items matching the given schema
-params:
-  - { name: groups, title: Groups, type: list }

@@ -374,14 +374,37 @@ def test_params_yaml_breaks_its_schema():
     assert d.path == "/approvals/0/policy"
 
 
-def test_params_yaml_needs_exactly_one_connection_param():
+def test_params_yaml_allows_at_most_one_connection_param():
     params = PARAMS.replace(
-        "{ name: connection, title: Cluster, type: connection }",
-        "{ name: connection, title: Cluster, type: string }",
+        "{ name: namespace, title: Namespace, type: string, "
+        "values_from: k8s-base/poll, default: x }",
+        "{ name: namespace, title: Namespace, type: connection }",
     )
     d = only(with_agent(files=template_files(params=params)), "E_SCHEMA")
     assert d.file == "agents/pods/params.yaml"
     assert d.path == "/params"
+
+
+def test_connectionless_chat_template_compiles_with_starter_cards():
+    agent = """---
+title: Workspace triage
+models: { primary: chat }
+starters:
+  - { title: Investigate, hint: Check workspace evidence. }
+---
+Help workspace members investigate.
+"""
+    entries = with_agent(
+        files=template_files(
+            agent=agent,
+            subscriptions="- chat: { access: members }\n  enabled: true\n",
+            params="params: []\napprovals: []\n",
+        )
+    )
+    assert errors(entries) == []
+    compiled = compile_entries(entries)
+    assert compiled["agents"]["pods"]["params"] == {"params": [], "approvals": []}
+    assert "starters:" in compiled["agents"]["pods"]["files"]["agent.md"]
 
 
 def test_param_names_are_unique():

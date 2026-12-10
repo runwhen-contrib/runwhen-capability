@@ -62,5 +62,5 @@ class AgentTemplateParams(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
     )
-    params: list[Param] = Field(..., max_length=30, min_length=1)
+    params: list[Param] = Field(..., max_length=30, min_length=0)
     approvals: list[Approval] | None = Field(None, max_length=100)

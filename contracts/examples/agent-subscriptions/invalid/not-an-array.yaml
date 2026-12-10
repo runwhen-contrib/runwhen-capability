@@ -1,2 +1,2 @@
 # expect: "" is not of type 'array'
-chat: { users: [oncall@example.com] }
+chat: { access: members }

@@ -16,6 +16,14 @@ class Prompt(Enum):
     replace = "replace"
 
 
+class Starter(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    title: str = Field(..., max_length=120, min_length=1, pattern="\\S")
+    hint: str = Field(..., max_length=1000, min_length=1, pattern="\\S")
+
+
 class Models(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
@@ -57,3 +65,4 @@ class AgentFrontmatter(BaseModel):
         None,
         description="<connection>: {<setting>: <value>}, the agent's own workspace connections only",
     )
+    starters: list[Starter] | None = Field(None, max_length=4)
