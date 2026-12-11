@@ -87,7 +87,8 @@ def test_events_beside_connector_keep_the_v1_layout():
 
 
 def test_connector_must_be_the_connector_platform():
-    assert codes(with_event(event=ASSIGNED)) == ["E_EVENT"]
+    # The general binding check and event contract each diagnose this invalid reference.
+    assert codes(with_event(event=ASSIGNED)) == ["E_UNKNOWN_CONNECTOR", "E_EVENT"]
 
 
 def test_connector_must_be_a_connectors_folder_when_there_are_any(monkeypatch):
