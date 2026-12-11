@@ -244,3 +244,125 @@ def test_dotted_key_fields_use_nested_schema_and_payload():
     )
     out = put(out, BASE + "tests/roundtrip/thread.yaml", fixture)
     assert compile_entries(out)["conversations"]["thread"]["replyable"] is True
+
+
+def _with_open_schema(out, field, schema):
+    tasks = load_yaml(next(e.data.decode() for e in out if e.path == BASE + "tasks.yaml"))
+    tasks["tasks"][0]["outputs"][field] = {"schema": "./schemas/key.v1.json"}
+    out = put(out, BASE + "tasks.yaml", json.dumps(tasks))
+    return put(out, BASE + "schemas/key.v1.json", json.dumps(schema))
+
+
+@pytest.mark.parametrize("post_only", [False, True])
+@pytest.mark.parametrize("read_only,effects", [(True, None), (True, ["Post"]), (False, [])])
+def test_post_binding_requires_write_and_task_effects(post_only, read_only, effects):
+    out = entries()
+    tasks = load_yaml(next(e.data.decode() for e in out if e.path == BASE + "tasks.yaml"))
+    post = tasks["tasks"][1]
+    post["readOnly"] = read_only
+    if effects is None:
+        post.pop("effects")
+    else:
+        post["effects"] = effects
+    out = put(out, BASE + "tasks.yaml", json.dumps(tasks))
+    if post_only:
+        out = put(
+            out,
+            BASE + "conversation.yaml",
+            CONVERSATION.replace("replies: {event: widget.changed}\n", ""),
+        )
+    with pytest.raises(PluginInvalid, match="E_CONVERSATION"):
+        compile_entries(out)
+
+
+@pytest.mark.parametrize("side", ["open", "reply"])
+def test_recording_must_match_key_field_declared_type(side):
+    out = entries()
+    if side == "open":
+        out = _with_open_schema(out, "id", {"type": "object"})
+    else:
+        out = put(
+            out,
+            "events/widget-changed/schemas/widget.v1.json",
+            json.dumps(
+                {
+                    "type": "object",
+                    "properties": {"instance": {"type": "string"}, "id": {"type": "object"}},
+                }
+            ),
+        )
+    with pytest.raises(PluginInvalid, match="E_CONVERSATION_ROUNDTRIP"):
+        compile_entries(out)
+
+
+@pytest.mark.parametrize("side", ["open", "reply"])
+def test_recording_must_satisfy_resolved_key_schema_constraints(side):
+    out = entries()
+    schema = {"$defs": {"id": {"type": "string", "pattern": "^ABC$"}}, "$ref": "#/$defs/id"}
+    if side == "open":
+        out = _with_open_schema(out, "id", schema)
+    else:
+        schema = {
+            "type": "object",
+            "properties": {"instance": {"type": "string"}, "id": {"$ref": "#/$defs/id"}},
+            "$defs": schema["$defs"],
+        }
+        out = put(out, "events/widget-changed/schemas/widget.v1.json", json.dumps(schema))
+    with pytest.raises(PluginInvalid, match="E_CONVERSATION_ROUNDTRIP"):
+        compile_entries(out)
+
+
+@pytest.mark.parametrize("properties", [None, [], "invalid"])
+def test_malformed_reply_schema_is_diagnostic_not_attribute_error(properties):
+    out = put(
+        entries(),
+        "events/widget-changed/schemas/widget.v1.json",
+        json.dumps({"type": "object", "properties": properties}),
+    )
+    with pytest.raises(PluginInvalid, match="E_CONVERSATION_SCHEMA"):
+        compile_entries(out)
+
+
+def test_payload_required_fields_are_checked_in_recording():
+    out = put(
+        entries(),
+        "events/widget-changed/schemas/widget.v1.json",
+        json.dumps(
+            {
+                "type": "object",
+                "properties": {
+                    "instance": {"type": "string"},
+                    "id": {"type": "string"},
+                    "message": {"type": "string"},
+                },
+                "required": ["message"],
+            }
+        ),
+    )
+    with pytest.raises(PluginInvalid, match="E_CONVERSATION_ROUNDTRIP"):
+        compile_entries(out)
+
+
+@pytest.mark.parametrize("side", ["open", "reply"])
+@pytest.mark.parametrize("schema", [{}, {"type": ["string", "object"]}])
+def test_key_fields_without_scalar_guarantee_are_post_only(side, schema):
+    out = entries()
+    if side == "open":
+        out = _with_open_schema(out, "id", schema)
+    else:
+        out = put(
+            out,
+            "events/widget-changed/schemas/widget.v1.json",
+            json.dumps(
+                {"type": "object", "properties": {"instance": {"type": "string"}, "id": schema}}
+            ),
+        )
+    conversation = compile_entries(out)["conversations"]["thread"]
+    assert conversation["replyable"] is False
+    assert "scalar" in conversation["postOnlyReason"]
+
+
+def test_dangling_schema_reference_is_diagnostic():
+    out = _with_open_schema(entries(), "id", {"$ref": "#/$defs/absent"})
+    with pytest.raises(PluginInvalid, match="E_CONVERSATION_ROUNDTRIP"):
+        compile_entries(out)

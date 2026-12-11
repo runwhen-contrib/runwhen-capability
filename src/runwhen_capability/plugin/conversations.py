@@ -13,8 +13,15 @@ import re
 from typing import TYPE_CHECKING, Any
 
 import yaml
+from jsonschema.exceptions import SchemaError, ValidationError
+from referencing.exceptions import Unresolvable
 
-from ..contracts import load_yaml, validate
+from ..contracts import (
+    check_plugin_schema,
+    load_yaml,
+    validate,
+    validator_for_plugin_schema,
+)
 from ..custom.diagnostics import Diagnostic
 from ..custom.schema_notation import compile_schema_notation
 
@@ -24,6 +31,7 @@ if TYPE_CHECKING:
 E_CONVERSATION = "E_CONVERSATION"
 E_CONVERSATION_TASK_UNKNOWN = "E_CONVERSATION_TASK_UNKNOWN"
 E_CONVERSATION_ROUNDTRIP = "E_CONVERSATION_ROUNDTRIP"
+E_CONVERSATION_SCHEMA = "E_CONVERSATION_SCHEMA"
 _FIELD = re.compile(r"{{ *([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*) *}}")
 
 
@@ -95,7 +103,7 @@ def validate_conversations(tree: PluginTree) -> list[Diagnostic]:
             continue
         task_items = (unit.tasks or {}).get("tasks", [])
         tasks = {
-            task.get("name")
+            task.get("name"): task
             for task in (task_items if isinstance(task_items, list) else [])
             if isinstance(task, dict)
         }
@@ -105,6 +113,29 @@ def validate_conversations(tree: PluginTree) -> list[Diagnostic]:
                     E_CONVERSATION_TASK_UNKNOWN,
                     f"{operation} task {doc[operation]['task']!r} is absent from tasks.yaml",
                 )
+        post = tasks.get(doc["post"]["task"])
+        if post is not None and (
+            post.get("readOnly") is not False
+            or not isinstance(post.get("effects"), list)
+            or not post["effects"]
+            or any(not isinstance(effect, str) or not effect.strip() for effect in post["effects"])
+        ):
+            bad(E_CONVERSATION, "post must bind a write task with nonempty task effects")
+        open_validators = {}
+        reply_validator = None
+        try:
+            opened_task = tasks.get(doc["open"]["task"], {})
+            outputs = opened_task.get("outputs") or {}
+            if isinstance(outputs, dict):
+                for name, output in outputs.items():
+                    if isinstance(output, dict) and "schema" in output:
+                        open_validators[name] = _checked_validator(_output_schema(unit, output))
+            event_unit, event = _reply_event(tree, doc)
+            if event_unit is not None and event.get("payloadSchema"):
+                payload = json.loads(event_unit.files[posixpath.normpath(event["payloadSchema"])])
+                reply_validator = _checked_validator(payload)
+        except (KeyError, TypeError, ValueError, UnicodeError, yaml.YAMLError, SchemaError) as exc:
+            bad(E_CONVERSATION_SCHEMA, f"invalid conversation output or reply schema: {exc}")
         recordings = sorted(
             path
             for path in unit.files
@@ -121,35 +152,81 @@ def validate_conversations(tree: PluginTree) -> list[Diagnostic]:
                 reply = recording["reply"]["payload"]
                 if not isinstance(opened, dict) or not isinstance(reply, dict):
                     raise ValueError("open.outputs and reply.payload must be mappings")
+                for name, validator in open_validators.items():
+                    if name in opened:
+                        validator.validate(opened[name])
+                if reply_validator is not None:
+                    reply_validator.validate(reply)
                 if render_key(doc["key"], opened) != render_key(doc["key"], reply):
                     raise ValueError("open outputs and reply payload render different keys")
-            except (KeyError, TypeError, ValueError, UnicodeError, yaml.YAMLError) as exc:
+            except (
+                KeyError,
+                TypeError,
+                ValueError,
+                UnicodeError,
+                yaml.YAMLError,
+                ValidationError,
+                Unresolvable,
+                RecursionError,
+            ) as exc:
                 bad(E_CONVERSATION_ROUNDTRIP, str(exc), at=unit.base + path)
     return problems
 
 
-def _schema_has(schema: dict, field: str) -> bool:
+def _checked_validator(schema: Any):
+    if not isinstance(schema, dict):
+        raise ValueError("JSON Schema must be an object")
+    problems = check_plugin_schema(schema)
+    if problems:
+        raise ValueError("; ".join(problems))
+    validator = validator_for_plugin_schema(schema)
+    validator.check_schema(schema, format_checker=validator.format_checker)
+    return validator
+
+
+def _output_schema(unit: SkillTree, output: dict) -> dict:
+    value = output["schema"]
+    if isinstance(value, str):
+        return (
+            json.loads(unit.files[posixpath.normpath(value)])
+            if value.startswith("./")
+            else compile_schema_notation(value)
+        )
+    return value
+
+
+def _property_schema(schema: Any, field: str) -> dict | None:
     node = schema
     for part in field.split("."):
-        node = node.get("properties", {}).get(part)
-        if not isinstance(node, dict):
-            return False
-    return True
+        if not isinstance(node, dict) or not isinstance(node.get("properties"), dict):
+            return None
+        node = node["properties"].get(part)
+    return node if isinstance(node, dict) else None
+
+
+def _scalar_schema(schema: dict) -> bool:
+    kind = schema.get("type")
+    kinds = kind if isinstance(kind, list) else [kind]
+    return bool(kinds) and all(kind in ("string", "integer", "number") for kind in kinds)
+
+
+def _reply_event(tree: PluginTree, doc: dict) -> tuple[SkillTree | None, dict]:
+    name = (doc.get("replies") or {}).get("event")
+    for unit in tree.units.values():
+        if unit.kind != "event" or "event.yaml" not in unit.files:
+            continue
+        event = load_yaml(unit.files["event.yaml"].decode("utf-8"))
+        if isinstance(event, dict) and event.get("name") == name:
+            return unit, event
+    return None, {}
 
 
 def _replyability(tree: PluginTree, unit: SkillTree, doc: dict) -> str | None:
     replies = doc.get("replies")
     if not replies:
         return "no reply event declared"
-    event_unit = None
-    event = None
-    for candidate in tree.units.values():
-        if candidate.kind == "event":
-            candidate_doc = load_yaml(candidate.files["event.yaml"].decode("utf-8"))
-            if candidate_doc.get("name") == replies["event"]:
-                event_unit, event = candidate, candidate_doc
-                break
-    if event is None:
+    event_unit, event = _reply_event(tree, doc)
+    if event_unit is None:
         return "reply event is absent"
     if event["connector"] != doc["connector"] or event["subject"] != doc["subject"]:
         return "reply event connector or subject differs"
@@ -160,21 +237,23 @@ def _replyability(tree: PluginTree, unit: SkillTree, doc: dict) -> str | None:
     opened = next(task for task in unit.tasks["tasks"] if task["name"] == doc["open"]["task"])
     outputs = opened.get("outputs") or {}
     for field in key_fields(doc["key"]):
-        if not _schema_has(payload, field):
+        reply_schema = _property_schema(payload, field)
+        if reply_schema is None:
             return f"key field {field!r} is absent from reply payload schema"
+        if not _scalar_schema(reply_schema):
+            return f"key field {field!r} is not scalar in reply payload schema"
         name, _, nested = field.partition(".")
         if name not in outputs:
             return f"key field {field!r} is absent from open outputs"
-        if nested:
-            value = outputs[name].get("schema")
-            if isinstance(value, str):
-                value = (
-                    json.loads(unit.files[posixpath.normpath(value)])
-                    if value.startswith("./")
-                    else compile_schema_notation(value)
-                )
-            if not isinstance(value, dict) or not _schema_has(value, nested):
-                return f"key field {field!r} is absent from open output schema"
+        output = outputs[name]
+        if "schema" not in output:
+            return f"key field {field!r} has no open output schema"
+        value = _output_schema(unit, output)
+        value = _property_schema(value, nested) if nested else value
+        if value is None:
+            return f"key field {field!r} is absent from open output schema"
+        if not _scalar_schema(value):
+            return f"key field {field!r} is not scalar in open output schema"
     return None
 
 

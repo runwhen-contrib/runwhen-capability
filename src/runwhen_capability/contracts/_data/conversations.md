@@ -11,7 +11,9 @@ and `replies: {event: <event name>}` are optional. Task bindings name tasks in t
 folder's `runwhen.com/tasks/v1` document. A binding may describe its target inputs
 with `inputs: {channel: string}`. Effects describe the unapproved posting path
 an administrator enables. All compiled tasks in the folder have
-`role: conversation`, including tasks not directly bound to an operation.
+`role: conversation`, including tasks not directly bound to an operation. The
+`post` binding must name a write task (`readOnly: false`) with a nonempty task
+`effects` list, including for post-only conversations.
 
 Keys contain literal text and `{{field}}` placeholders, with optional spaces
 inside the braces and dotted paths into nested objects. Expressions and filters
@@ -31,8 +33,11 @@ reply:
 
 These are recorded task output fields and normalized reply payloads, not task
 invocations. The SDK never executes a script or contacts a vendor for this check.
-It renders the conversation's key template against both mappings and requires
-exactly equal keys. Every fixture must pass; missing fields, invalid fixtures,
+It validates recorded open output values against their resolved output schemas
+and the recorded reply payload against the matching event payload schema, using
+the SDK's offline, RE2-based JSON Schema validator. It then renders the
+conversation's key template against both mappings and requires exactly equal
+keys. Every fixture must pass; missing fields, invalid fixtures,
 missing recordings and unequal keys prevent validation and compilation.
 Post-only conversations also require recordings proving their key contract.
 
@@ -51,6 +56,9 @@ and optional `update` to fully qualified task refs. Task refs use
 
 Replyability requires a matching event name with the same connector and subject,
 a payload schema declaring every key field, and open task outputs declaring every
-key field. Missing or incompatible event contracts downgrade to post-only; they
+key field as a scalar string or number. Schema structure is checked before
+recorded values are evaluated; malformed schemas and impossible recordings fail
+validation. Missing or incompatible event contracts, or fields without scalar
+type guarantees, downgrade to post-only; they
 do not bypass the required round-trip gate. An absent `replies` declaration also
 compiles as post-only. Workspace revisions use exactly the same validation.
