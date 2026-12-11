@@ -16,12 +16,20 @@ class Prompt(Enum):
     replace = "replace"
 
 
+class Starter(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    title: str = Field(..., max_length=120, min_length=1, pattern="\\S")
+    hint: str = Field(..., max_length=1000, min_length=1, pattern="\\S")
+
+
 class Models(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
     )
     primary: common.ModelChoice | None = None
-    helpers: list[common.ModelChoice] | None = Field(None, max_length=10)
+    helpers: common.ModelChoice | None = None
 
 
 class Skills(BaseModel):
@@ -45,8 +53,6 @@ class AgentFrontmatter(BaseModel):
     models: Models | None = None
     connections: list[common.Slug] | None = Field(None, max_length=50)
     skills: Skills | None = None
-    writes: list[common.AgentTaskRef] | None = None
-    writes_require_approval: list[common.AgentTaskRef] | None = None
     settings: (
         dict[
             constr(max_length=64, pattern=r"^[a-z0-9]+(-[a-z0-9]+)*$"),
@@ -57,3 +63,6 @@ class AgentFrontmatter(BaseModel):
         None,
         description="<connection>: {<setting>: <value>}, the agent's own workspace connections only",
     )
+    avatar: str | None = Field(None, max_length=500)
+    writes_without_approval: list[common.AgentTaskRef] | None = None
+    starters: list[Starter] | None = Field(None, max_length=4)

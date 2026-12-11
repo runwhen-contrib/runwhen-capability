@@ -13,23 +13,12 @@
           "chat": {
             "type": "object",
             "properties": {
-              "users": {
-                "type": "array",
-                "items": {
-                  "type": "string",
-                  "maxLength": 320,
-                  "pattern": "^[^@\\s]+@[^@\\s]+$"
-                },
-                "uniqueItems": true
-              },
-              "groups": {
-                "type": "array",
-                "items": {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 128
-                },
-                "uniqueItems": true
+              "access": {
+                "enum": [
+                  "members",
+                  "admins"
+                ],
+                "default": "members"
               }
             },
             "additionalProperties": false

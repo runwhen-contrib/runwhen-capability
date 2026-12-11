@@ -1,0 +1,2 @@
+# expect: /0 is not valid under any
+- chat: { users: [oncall@example.com] }

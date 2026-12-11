@@ -9,9 +9,15 @@ Agent triggers, event envelopes and agent templates (agent-package INTERFACE 1, 
 
 ### Changed
 
+- **BREAKING: agent approval exemptions** use `writes_without_approval` instead of `writes` and `writes_require_approval`; both retired fields are rejected. All other writes require approval. `models.helpers` is one optional model choice, and `avatar` is an optional string (up to 500 characters). Skills remain exclusion-only.
+
+- **Agent chat access** now follows papi: `chat: {access: members|admins}` (default `members`) and optional `enabled`. Retired `users` / `groups` keys are rejected.
+
 - **BREAKING: agent model tiers are the platform's** (`models.primary` / `models.helpers`): `chat | reasoning | fast | judge | summarize` replace `fast | standard | deep`. A value that is a single lowercase word (`^[a-z]+$`) must be one of those tiers, else `rwtask validate` reports the new `E_MODEL_TIER` (a model id such as `claude-sonnet-4-5` or `openai/gpt-4.1` still passes). Migrate templates: `standard` -> `chat`, `deep` -> `reasoning`; `fast` is unchanged.
 
 ### Added
+
+- **Connectionless agent templates and starters**: `params: []` is valid (at most one connection parameter remains allowed). Agent frontmatter accepts up to four strict `{title, hint}` starter cards with nonblank text bounded to 120 and 1000 characters, respectively.
 
 - **Compiled `events` block** (D165; for papi): `compiled-plugin` gets an optional `events` object, one entry per `events/<folder>/` (both layouts): `{event, tasks, schemas}` = `event.yaml` and `tasks.yaml` parsed, and the folder's `schemas/*.json` parsed, keyed by folder-relative path (`schemas/issue-event.v1.json`). Omitted when there are no event folders, so such plugins compile byte-identically. Event tasks stay in `tasks[]`.
 - **Events (D165)**: `event.schema.json` (`events/<n>/event.yaml`), `runwhen_capability.events` (`EventSpec`, `load_event_dir`, `check_event_tasks`, `EventSpec.from_legacy`, `envelope`), `rwtask validate` checks for `events/<n>/` (`E_EVENT`, `E_EVENT_TASK_UNKNOWN`, `E_EVENT_CONTRACT`, `E_EVENT_SCHEMA_MISSING`), and `event:` (alias `trigger:`) in agent subscriptions. Legacy `triggers` still validate.

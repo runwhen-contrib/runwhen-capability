@@ -11,20 +11,16 @@ from pydantic import BaseModel, ConfigDict, Field, RootModel
 from . import common
 
 
-class User(RootModel[str]):
-    root: str = Field(..., max_length=320, pattern="^[^@\\s]+@[^@\\s]+$")
-
-
-class Group(RootModel[str]):
-    root: str = Field(..., max_length=128, min_length=1)
+class Access(Enum):
+    members = "members"
+    admins = "admins"
 
 
 class Chat(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
     )
-    users: list[User] | None = None
-    groups: list[Group] | None = None
+    access: Access | None = "members"
 
 
 class AgentSubscriptions1(BaseModel):

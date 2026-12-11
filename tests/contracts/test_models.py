@@ -36,11 +36,8 @@ MODEL_LOOSER_THAN_SCHEMA: dict[str, str] = {
         "`oneOf: [{required: [event]}, {required: [trigger]}]` (exactly one of event / trigger)"
     ),
     "event/invalid/no-sources.yaml": "`minProperties: 1` on `sources`",
-    "agent-template-params/invalid/no-connection.yaml": (
-        "`contains` / `minContains` on the params array (exactly one connection param)"
-    ),
     "agent-template-params/invalid/two-connections.yaml": (
-        "`contains` / `maxContains` on the params array (exactly one connection param)"
+        "`contains` / `maxContains` on the params array (at most one connection param)"
     ),
     "agent-template-params/invalid/plugin-on-a-string.yaml": (
         "param `if/then/else` on `type` (`plugin` only for a connection param)"

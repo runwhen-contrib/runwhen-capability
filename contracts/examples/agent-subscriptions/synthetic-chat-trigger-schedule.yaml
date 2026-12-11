@@ -1,5 +1,5 @@
 # source: synthetic (agent-package INTERFACE 1.2); one subscription of each kind
-- chat: { users: [oncall@example.com], groups: [sre] }
+- chat: { access: members }
   mode: workspace.chat
 - trigger: servicenow-prod/incident.changed
   match: { assignment_group: [DB-Ops, Platform], priority: 1 }
