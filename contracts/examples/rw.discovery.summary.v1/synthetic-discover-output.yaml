@@ -1,4 +1,4 @@
-# source: synthetic; the `summary` output of 41a-integration-spec.md "The base skill" discover task (kind rw.discovery.summary.v1)
+# source: synthetic; the `summary` output of 41a-connector-spec.md "The base skill" discover task (kind rw.discovery.summary.v1)
 counts: { cluster: 1, namespace: 14, deployment: 52, pod: 167 }
 partitions: { complete: 40, failed: 0, forbidden: 2, excluded: 1 }
 durationMs: 12034

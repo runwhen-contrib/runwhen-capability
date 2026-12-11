@@ -1,4 +1,4 @@
-"""contracts-v5 `materialize.nonSecret`: the credential type's (integration schema) and the
+"""contracts-v5 `materialize.nonSecret`: the credential type's (connector schema) and the
 auth plan's. Absent, a document means what it did under contracts-v4."""
 
 from __future__ import annotations
@@ -9,7 +9,7 @@ from runwhen_capability.contracts import validate
 
 PLAN = {
     "connection": "prod-db",
-    "integration": "postgres@1.0.0",
+    "connector": "postgres@1.0.0",
     "authMethod": "password",
     "credentialType": "postgres/connection",
     "reference": {"kind": "k8s-secret", "ref": "payments/pg-creds", "content": "postgres"},
@@ -18,7 +18,7 @@ PLAN = {
 ENV = ["PGHOST", "PGPASSWORD"]
 
 
-def integration(materialize: dict) -> dict:
+def connector(materialize: dict) -> dict:
     return {
         "platform": "postgres",
         "credentialTypes": {"postgres/connection": {"materialize": materialize}},
@@ -43,7 +43,7 @@ def paths(name: str, doc: dict) -> list[str]:
     ],
 )
 def test_valid_materialize(materialize):
-    assert validate("integration", integration(materialize)) == []
+    assert validate("connector", connector(materialize)) == []
     if len(materialize) == 1 or "file" not in materialize:
         assert validate("auth-plan", plan(materialize)) == []
 
@@ -60,8 +60,8 @@ def test_valid_materialize(materialize):
         {"env": ENV, "nonSecret": ["not-a-name"]},
     ],
 )
-def test_invalid_integration_materialize(materialize):
-    assert paths("integration", integration(materialize))
+def test_invalid_connector_materialize(materialize):
+    assert paths("connector", connector(materialize))
 
 
 @pytest.mark.parametrize(

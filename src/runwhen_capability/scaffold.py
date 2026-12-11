@@ -39,7 +39,7 @@ def _files(kind: str, name: str, connector: str) -> dict[str, str]:
             "connector.yaml": f"""\
 apiVersion: runwhen.com/connector/v1
 title: {_title(name)}
-docs: https://docs.runwhen.com/integrations/{name}
+docs: https://docs.runwhen.com/connectors/{name}
 credentialTypes:
   {name}/api-key:
     title: {_title(name)} API key

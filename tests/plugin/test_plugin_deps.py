@@ -1,4 +1,4 @@
-"""`--with` required integrations (INT-2): plugin/deps.py, the dependency checks of
+"""`--with` required connectors (INT-2): plugin/deps.py, the dependency checks of
 validate_tree and `rwtask validate|compile --with`."""
 
 from __future__ import annotations
@@ -70,7 +70,7 @@ def test_a_directory_loads_as_a_dependency():
     assert dep.permission_schema["title"] == "One Kubernetes RBAC rule"
 
 
-def test_a_plugin_without_an_integration_has_no_types(tmp_path):
+def test_a_plugin_without_an_connector_has_no_types(tmp_path):
     dep = CompiledDependency("x", "1.0.0", None, None)
     assert dep.types() == set() and dep.credential_types() == set() and dep.platform == "x"
 
@@ -159,7 +159,7 @@ def test_a_permission_with_a_typo_d_key_fails_the_dependencys_schema():
     assert hits
     assert all(d.file == RECOVERY_TASKS for d in hits)
     assert all(d.path.startswith("/tasks/0/permissions/0") for d in hits)
-    assert any("kubernetes integration's permission schema" in d.message for d in hits)
+    assert any("kubernetes connector's permission schema" in d.message for d in hits)
     assert found(entries, "E_PERMISSION_SCHEMA") == []  # unchecked without the dependency
 
 
@@ -231,12 +231,12 @@ def test_an_unused_dependency_is_a_warning():
 
 def test_a_dependency_with_a_broken_permission_schema_is_reported_once():
     dep = kube_dep()
-    broken = CompiledDependency(dep.name, dep.version, dep.integration, {"type": 12})
+    broken = CompiledDependency(dep.name, dep.version, dep.connector, {"type": 12})
     hits = found(ops(), "E_PERMISSION_SCHEMA", dependencies={"kubernetes": broken})
     assert len(hits) == 1
     assert (hits[0].file, hits[0].path) == (PLUGIN, "/requires/kubernetes")
     pattern = CompiledDependency(
-        dep.name, dep.version, dep.integration, {"type": "object", "pattern": "(?=a)"}
+        dep.name, dep.version, dep.connector, {"type": "object", "pattern": "(?=a)"}
     )
     assert found(ops(), "E_SCHEMA_PATTERN", dependencies={"kubernetes": pattern})
 

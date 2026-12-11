@@ -1,6 +1,6 @@
 # source: synthetic (no wiki example); consistent with 50-connections-credentials.md (D67, the prod-east connection)
 connection: prod-east
-integration: kubernetes@1.4.0
+connector: kubernetes@1.4.0
 authMethod: gke
 credentialType: kubernetes/kubeconfig
 reference: { kind: vault, ref: secret/data/rw/gcp-prod-sa, content: gcp-sa-key }

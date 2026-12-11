@@ -1,4 +1,4 @@
-# source: 41a-integration-spec.md "## facets.yaml and schemas/"
+# source: 41a-connector-spec.md "## facets.yaml and schemas/"
 facets:
   - key: k8sPods
     title: Pods

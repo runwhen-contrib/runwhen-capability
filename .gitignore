@@ -10,3 +10,6 @@ build
 
 # rwtask run's local scope directories, if left with --keep-workdir
 rwtask-run-*/
+
+# Immutable real-source checkout for the unchanged-plugin contract regression.
+.current-plugins/

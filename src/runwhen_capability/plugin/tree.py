@@ -15,10 +15,10 @@ Loader diagnostics (all severity "error", `file` is the tree-relative path):
   or other non-regular file in a directory.
 - E_INVALID_PATH -- a path the archive rules refuse (absolute, `..`, backslash,
   control character, not NFC, too long, case collision).
-- E_DUPLICATE_KEY -- a top-level integration key in more than one of
-  integration/{integration,types,facets,dependencies}.yaml.
+- E_DUPLICATE_KEY -- a top-level connector key in more than one of
+  connector/{connector,types,facets,dependencies}.yaml.
 - E_LAYOUT_MIXED / E_LAYOUT -- the v2 layout (connectors/, discovery/, events/,
-  templates/agents/; see layout.py) is mixed with the v1 one (integration/, agents/), or one
+  templates/agents/; see layout.py) is mixed with the v1 one (connector/, agents/), or one
   of its folders breaks a rule of its own (a name that is not a slug, a missing
   connector.yaml, more than one connector, ...).
 
@@ -27,9 +27,9 @@ Authoring state is dropped silently and never reaches `files`: the root `tests/`
 event folder (recorded fixtures, dev-only: `rwtask test` reads them from the plugin
 directory; archive.md section 2).
 
-A plugin has one of two layouts. v1 is `integration/` + `agents/`; v2 is `connectors/`,
+A plugin has one of two layouts. v1 is `connector/` + `agents/`; v2 is `connectors/`,
 `discovery/`, `events/` and `templates/agents/`. The loader folds v2 into the v1 in-memory
-shape (`layout.py`), so validate and compile keep one set of rules: the integration keys come
+shape (`layout.py`), so validate and compile keep one set of rules: the connector keys come
 from connector.yaml / discovery.yaml / types.yaml / attributes.yaml / relationships.yaml, and
 each folder's tasks are a `SkillTree` in `PluginTree.units` (never in `skills`).
 
@@ -58,11 +58,11 @@ E_SKILL_MD_MISSING = "E_SKILL_MD_MISSING"
 E_INVALID_PATH = "E_INVALID_PATH"
 E_DUPLICATE_KEY = "E_DUPLICATE_KEY"
 
-INTEGRATION_FILES = (
-    "integration/integration.yaml",
-    "integration/types.yaml",
-    "integration/facets.yaml",
-    "integration/dependencies.yaml",
+CONNECTOR_FILES = (
+    "connector/connector.yaml",
+    "connector/types.yaml",
+    "connector/facets.yaml",
+    "connector/dependencies.yaml",
 )
 # `rwtask pull`'s lockfile: authoring state next to plugin.yaml, never part of the archive.
 LOCK_FILE = "runwhen.lock"
@@ -71,7 +71,7 @@ _SKILL_FILES = frozenset({"SKILL.md", "tasks.yaml"})
 _SKILL_DIRS = frozenset({"scripts", "lib", "schemas", "references", "assets", "tests"})
 # The v2 folders (layout.py): <head>/<name>/<file or dir>.
 V2_FILES = {
-    "connectors": frozenset({"connector.yaml", "tasks.yaml"}),
+    "connectors": frozenset({"connector.yaml", "tasks.yaml", "icon.svg", "icon.png"}),
     "discovery": frozenset(
         {"discovery.yaml", "tasks.yaml", "types.yaml", "attributes.yaml", "relationships.yaml"}
     ),
@@ -83,7 +83,7 @@ V2_DIRS = {
     "events": frozenset({"scripts", "lib", "schemas", "tests"}),
 }
 TEMPLATE_AGENTS = "templates/agents"
-_INTEGRATION_DIRS = frozenset({"schemas", "auth"})
+_CONNECTOR_DIRS = frozenset({"schemas", "auth"})
 # agents/<name>/: a plugin's agent template (D149). The name is checked by the validator.
 AGENT_FILES = ("agent.md", "subscriptions.yaml", "params.yaml")
 _SKILL_DIR_REL = re.compile(r"(skills|connectors|discovery|events)/[^/]+/")
@@ -128,14 +128,14 @@ class AgentTemplateTree:
 
 @dataclass(frozen=True)
 class PluginTree:
-    """A loaded plugin tree. `integration` is the merge of the integration files'
-    top-level keys, `integration_sources` says which file each key came from.
+    """A loaded plugin tree. `connector` is the merge of the connector files'
+    top-level keys, `connector_sources` says which file each key came from.
     `rules` and `knowledge` map the file stem to (frontmatter, body); `agents` maps a
     template name to its files. `files` holds every retained file by its tree-relative path."""
 
     plugin: dict | None = None
-    integration: dict | None = None
-    integration_sources: dict[str, str] = field(default_factory=dict)
+    connector: dict | None = None
+    connector_sources: dict[str, str] = field(default_factory=dict)
     skills: dict[str, SkillTree] = field(default_factory=dict)
     rules: dict[str, tuple[dict, str]] = field(default_factory=dict)
     knowledge: dict[str, tuple[dict, str]] = field(default_factory=dict)
@@ -150,6 +150,9 @@ class PluginTree:
     units: dict[str, SkillTree] = field(default_factory=dict)
     entry_point_files: dict[str, str] = field(default_factory=dict)
     connector_dir: str | None = None
+    connectors: dict[str, dict] = field(default_factory=dict)
+    sources_by_connector: dict[str, dict[str, str]] = field(default_factory=dict)
+    entry_points_by_connector: dict[str, dict[str, str]] = field(default_factory=dict)
 
 
 def _diag(code: str, file: str | None, message: str, *, path: str | None = None, line=None):
@@ -162,10 +165,10 @@ def layout_allows(path: str) -> bool:
     head = parts[0]
     if len(parts) == 1:
         return head in _ROOT_FILES
-    if head == "integration":
+    if head == "connector":
         if len(parts) == 2:
-            return path in INTEGRATION_FILES
-        return parts[1] in _INTEGRATION_DIRS
+            return path in CONNECTOR_FILES
+        return parts[1] in _CONNECTOR_DIRS
     if head == "skills":
         if len(parts) == 3:
             return parts[2] in _SKILL_FILES
@@ -258,6 +261,15 @@ def load_entries(entries: Iterable[TreeEntry]) -> PluginTree:
         parts = path.split("/")
         if _is_excluded(parts) or path == LOCK_FILE:
             continue  # excluded from the archive (archive.md section 2)
+        if parts[0] == "conversations":
+            diags.append(
+                _diag(
+                    "E_RESERVED_KIND",
+                    path,
+                    "conversations/ is reserved; its schema is not implemented yet",
+                )
+            )
+            continue
         if not layout_allows(path):
             diags.append(
                 _diag(
@@ -275,16 +287,16 @@ def load_entries(entries: Iterable[TreeEntry]) -> PluginTree:
     if "plugin.yaml" in files:
         plugin = _load_mapping("plugin.yaml", files["plugin.yaml"], diags)
 
-    integration: dict | None = None
+    connector: dict | None = None
     sources: dict[str, str] = {}
-    for path in INTEGRATION_FILES:
+    for path in CONNECTOR_FILES:
         if path not in files:
             continue
         doc = _load_mapping(path, files[path], diags)
         if doc is None:
             continue
-        if integration is None:
-            integration = {}
+        if connector is None:
+            connector = {}
         for key, value in doc.items():
             if key in sources:
                 diags.append(
@@ -292,12 +304,12 @@ def load_entries(entries: Iterable[TreeEntry]) -> PluginTree:
                         E_DUPLICATE_KEY,
                         path,
                         f"top-level key {key!r} is also in {sources[key]}; "
-                        "a key may be in only one integration file",
+                        "a key may be in only one connector file",
                         path=f"/{key}",
                     )
                 )
                 continue
-            integration[key] = value
+            connector[key] = value
             sources[key] = path
 
     skill_files: dict[str, dict[str, bytes]] = {}
@@ -319,15 +331,15 @@ def load_entries(entries: Iterable[TreeEntry]) -> PluginTree:
     from .layout import fold_v2  # layout imports this module
 
     v2 = fold_v2(files, plugin, diags)
-    if v2.integration is not None:
-        integration, sources = v2.integration, v2.sources
+    if v2.connector is not None:
+        connector, sources = v2.connector, v2.sources
     if v2.agents and not agents:
         agents = v2.agents
 
     return PluginTree(
         plugin=plugin,
-        integration=integration,
-        integration_sources=sources,
+        connector=connector,
+        connector_sources=sources,
         skills=skills,
         rules=rules,
         knowledge=knowledge,
@@ -335,13 +347,14 @@ def load_entries(entries: Iterable[TreeEntry]) -> PluginTree:
         files=files,
         executable=frozenset(executable),
         diagnostics=diags,
-        # events/ beside a legacy integration/ keeps it v1: no synthesised root, roles still apply
-        layout="v2"
-        if v2.present and not any(p.startswith("integration/") for p in files)
-        else "v1",
+        # events/ beside a legacy connector/ keeps it v1: no synthesised root, roles still apply
+        layout="v2" if v2.present and not any(p.startswith("connector/") for p in files) else "v1",
         units=v2.units,
         entry_point_files=v2.entry_point_files,
         connector_dir=v2.connector_dir,
+        connectors=v2.connectors,
+        sources_by_connector=v2.sources_by_connector,
+        entry_points_by_connector=v2.entry_points_by_connector,
     )
 
 

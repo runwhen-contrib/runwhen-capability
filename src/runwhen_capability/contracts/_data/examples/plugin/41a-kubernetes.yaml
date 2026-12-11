@@ -1,4 +1,4 @@
-# source: 41a-integration-spec.md "## plugin.yaml"
+# source: 41a-connector-spec.md "## plugin.yaml"
 name: kubernetes
 version: 0.3.0
 description: Kubernetes clusters - inventory, dependencies, health and a read-only kubectl.

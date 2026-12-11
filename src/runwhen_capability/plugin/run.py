@@ -62,7 +62,7 @@ cgroup limit, set by the runner, is the hard bound either way. `cpu` is advisory
 the platform's scheduling request, and nothing here enforces it.
 
 `resolve_target` turns a resource path into the lease's `target` (path, qualified type,
-identity), from the plugin's own integration types where the platform is its own.
+identity), from the plugin's own connector types where the platform is its own.
 """
 
 from __future__ import annotations
@@ -200,7 +200,7 @@ def resolve_target(
 ) -> dict:
     """The lease `target` for `platform/<plural>/<name>/<plural>/<name>...`.
 
-    Where the platform is this plugin's own integration, each plural is looked up in its
+    Where the platform is this plugin's own connector, each plural is looked up in its
     `types` and the parent chain is checked (root first, each type the child of the one
     before). For any other platform the types are guessed from the plurals and a warning
     says so. `identity` is `{<ancestor type>: <name>}` for every ancestor plus
@@ -218,9 +218,9 @@ def resolve_target(
     platform, rest = parts[0], parts[1:]
     pairs = [(rest[i], rest[i + 1]) for i in range(0, len(rest), 2)]
 
-    integration = tree.integration or {}
-    types: dict[str, dict] = integration.get("types") or {}
-    own = integration.get("platform") == platform and bool(types)
+    connector = tree.connectors.get(platform) or tree.connector or {}
+    types: dict[str, dict] = connector.get("types") or {}
+    own = connector.get("platform") == platform and bool(types)
     by_plural = {
         spec["plural"]: name
         for name, spec in types.items()

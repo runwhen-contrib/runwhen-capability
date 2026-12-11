@@ -8,7 +8,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, RootModel, constr
 
-from . import common, integration
+from . import common
+from . import connector as connector_1
 
 
 class Type(Enum):
@@ -16,6 +17,13 @@ class Type(Enum):
     integer = "integer"
     number = "number"
     boolean = "boolean"
+
+
+class Setup(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    steps: list[connector_1.SetupStep] = Field(..., max_length=20, min_length=1)
 
 
 class MatchFieldName(RootModel[str]):
@@ -43,7 +51,7 @@ class HeaderName(RootModel[str]):
     root: str = Field(..., max_length=128, pattern="^[A-Za-z0-9-]+$")
 
 
-class Type2(Enum):
+class Type5(Enum):
     bearer = "bearer"
     hmac_sha256 = "hmac-sha256"
     slack = "slack"
@@ -63,7 +71,7 @@ class WebhookAuth(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
     )
-    type: Type2
+    type: Type5
     secret: Secret | None = None
     signatureHeader: HeaderName | None = None
     encoding: Encoding | None = None
@@ -98,13 +106,6 @@ class Poll(BaseModel):
         description="matchFields names the task may narrow its query by (a subset of matchFields)",
         min_length=1,
     )
-
-
-class Setup(BaseModel):
-    model_config = ConfigDict(
-        extra="forbid",
-    )
-    steps: list[integration.SetupStep] = Field(..., max_length=20, min_length=1)
 
 
 class Webhook(BaseModel):

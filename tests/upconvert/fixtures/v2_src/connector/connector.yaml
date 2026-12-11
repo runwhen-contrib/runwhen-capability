@@ -1,4 +1,4 @@
-apiVersion: runwhen.com/integration/v1
+apiVersion: runwhen.com/connector/v1
 platform: acme
 title: Acme
 docs: https://example.com

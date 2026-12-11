@@ -26,8 +26,8 @@ from runwhen_capability.plugin import (
 TASKS = "skills/k8s-base/tasks.yaml"
 HEALTH_TASKS = "skills/k8s-workload-health/tasks.yaml"
 HEALTH_SKILL = "skills/k8s-workload-health/SKILL.md"
-INTEGRATION = "integration/integration.yaml"
-TYPES = "integration/types.yaml"
+CONNECTOR = "connector/connector.yaml"
+TYPES = "connector/types.yaml"
 
 
 def found(entries, code):
@@ -90,7 +90,7 @@ def test_e_schema_carries_file_and_json_pointer():
     assert hits and all(d.file == TASKS and d.path.startswith("/tasks/0") for d in hits)
 
 
-def test_integration_schema_violations_name_the_file_the_key_came_from():
+def test_connector_schema_violations_name_the_file_the_key_came_from():
     entries = edit(
         kube_entries(),
         TYPES,
@@ -99,14 +99,14 @@ def test_integration_schema_violations_name_the_file_the_key_came_from():
     )
     hits = found(entries, "E_SCHEMA")
     assert hits and all(d.file == TYPES and d.path.startswith("/types/pod") for d in hits)
-    d = only(edit(kube_entries(), INTEGRATION, "title: Kubernetes", "title: ''"), "E_SCHEMA")
-    assert (d.file, d.path) == (INTEGRATION, "/title")
+    d = only(edit(kube_entries(), CONNECTOR, "title: Kubernetes", "title: ''"), "E_SCHEMA")
+    assert (d.file, d.path) == (CONNECTOR, "/title")
 
 
-def test_a_missing_integration_platform_is_reported_on_integration_yaml():
-    entries = edit(kube_entries(), INTEGRATION, "platform: kubernetes\n", "")
+def test_a_missing_connector_platform_is_reported_on_connector_yaml():
+    entries = edit(kube_entries(), CONNECTOR, "platform: kubernetes\n", "")
     d = only(entries, "E_SCHEMA")
-    assert d.file == INTEGRATION and "platform" in d.message
+    assert d.file == CONNECTOR and "platform" in d.message
 
 
 def test_frontmatter_and_knowledge_schema_violations():
@@ -196,11 +196,11 @@ def test_output_schema_file_must_be_named_name_v_n_json():
 
 def test_entry_point_task_must_be_in_this_plugin():
     d = only(
-        edit(kube_entries(), INTEGRATION, "task: k8s-base/kubectl", "task: k8s-base/nope"),
+        edit(kube_entries(), CONNECTOR, "task: k8s-base/kubectl", "task: k8s-base/nope"),
         "E_ENTRY_POINT_UNKNOWN",
     )
-    assert (d.file, d.path) == (INTEGRATION, "/entryPoints/cli/task")
-    entries = edit(kube_entries(), INTEGRATION, "task: k8s-base/discover", "task: ghost/discover")
+    assert (d.file, d.path) == (CONNECTOR, "/entryPoints/cli/task")
+    entries = edit(kube_entries(), CONNECTOR, "task: k8s-base/discover", "task: ghost/discover")
     assert only(entries, "E_ENTRY_POINT_UNKNOWN").path == "/entryPoints/discovery/task"
 
 
@@ -209,7 +209,7 @@ def test_entry_point_into_a_skill_with_a_broken_tasks_file_is_not_reported_twice
     assert {d.code for d in validate_entries(entries)} == {"E_YAML"}
 
 
-def test_applies_to_type_of_this_integration_must_be_declared():
+def test_applies_to_type_of_this_connector_must_be_declared():
     entries = edit(kube_entries(), HEALTH_SKILL, "kubernetes/deployment", "kubernetes/widget")
     d = only(entries, "E_UNKNOWN_TYPE")
     assert (d.file, d.path) == (HEALTH_SKILL, "/runwhen/appliesTo/types/0")
@@ -251,7 +251,7 @@ def test_a_workspace_skill_cannot_check_types_so_it_warns(tmp_path):
     assert {d.code for d in diags} == {"W_TYPE_UNCHECKED"}
 
 
-def test_credential_type_must_be_declared_by_this_integration():
+def test_credential_type_must_be_declared_by_this_connector():
     entries = edit(
         kube_entries(),
         HEALTH_TASKS,
@@ -300,14 +300,14 @@ def test_runwhen_sync_is_allowed_only_on_the_discovery_entry_point():
     assert d.path == "/tasks/1/credentials/1" and "runwhen/sync" in d.message
     entries = edit(
         kube_entries(),
-        INTEGRATION,
+        CONNECTOR,
         'discovery: { task: k8s-base/discover, schedule: "*/15 * * * *" }',
         "cli2: {}",
     )
     assert found(entries, "E_CREDENTIAL_TYPE_UNKNOWN")
 
 
-def test_a_task_permission_must_satisfy_the_integration_permission_schema():
+def test_a_task_permission_must_satisfy_the_connector_permission_schema():
     entries = edit(kube_entries(), HEALTH_TASKS, "verbs: [get, list] }", "verbs: [explode] }")
     d = only(entries, "E_PERMISSION_SCHEMA")
     assert d.file == HEALTH_TASKS and d.path.startswith("/tasks/0/permissions/0")
@@ -321,21 +321,21 @@ def test_a_task_permission_must_satisfy_the_integration_permission_schema():
 
 
 def test_the_permission_schema_file_must_exist_and_be_a_json_schema():
-    d = only(drop(kube_entries(), "integration/schemas/rbac-rule.json"), "E_PERMISSION_SCHEMA")
-    assert (d.file, d.path) == (INTEGRATION, "/permissions/schema")
+    d = only(drop(kube_entries(), "connector/schemas/rbac-rule.json"), "E_PERMISSION_SCHEMA")
+    assert (d.file, d.path) == (CONNECTOR, "/permissions/schema")
     d = only(
-        put(kube_entries(), "integration/schemas/rbac-rule.json", "{not json"),
+        put(kube_entries(), "connector/schemas/rbac-rule.json", "{not json"),
         "E_PERMISSION_SCHEMA",
     )
     assert d.path == "/permissions/schema"
     d = only(
-        put(kube_entries(), "integration/schemas/rbac-rule.json", '{"type": 12}'),
+        put(kube_entries(), "connector/schemas/rbac-rule.json", '{"type": 12}'),
         "E_PERMISSION_SCHEMA",
     )
     assert d.path == "/permissions/schema"
 
 
-def test_skills_relying_on_a_required_integration_are_not_checked_against_ours():
+def test_skills_relying_on_a_required_connector_are_not_checked_against_ours():
     entries = edit(kube_entries(), "plugin.yaml", "license: Apache-2.0", "requires: { other: ^1 }")
     entries = edit(
         entries, HEALTH_TASKS, "credentials: kubernetes/kubeconfig", "credentials: other/token"
@@ -401,28 +401,28 @@ FACETS = (
 
 
 def test_facet_schema_file_must_exist():
-    entries = put(kube_entries(), "integration/facets.yaml", FACETS)
+    entries = put(kube_entries(), "connector/facets.yaml", FACETS)
     d = only(entries, "E_FACET_SCHEMA_MISSING")
-    assert (d.file, d.path) == ("integration/facets.yaml", "/facets/0/schema")
-    entries = put(entries, "integration/schemas/replicas.v1.json", "{}")
+    assert (d.file, d.path) == ("connector/facets.yaml", "/facets/0/schema")
+    entries = put(entries, "connector/schemas/replicas.v1.json", "{}")
     assert validate_entries(entries) == []
 
 
-def test_auth_script_must_exist_under_integration():
+def test_auth_script_must_exist_under_connector():
     method = (
         "  gke:\n    produces: kubernetes/kubeconfig\n    accepts: [gcp-sa-key]\n"
         "    script: auth/gke.py\n"
     )
-    entries = edit(kube_entries(), INTEGRATION, "permissions:", method + "permissions:")
+    entries = edit(kube_entries(), CONNECTOR, "permissions:", method + "permissions:")
     d = only(entries, "E_AUTH_SCRIPT_MISSING")
-    assert (d.file, d.path) == (INTEGRATION, "/authMethods/gke/script")
-    assert validate_entries(put(entries, "integration/auth/gke.py", "x")) == []
+    assert (d.file, d.path) == (CONNECTOR, "/authMethods/gke/script")
+    assert validate_entries(put(entries, "connector/auth/gke.py", "x")) == []
 
 
 def with_materialize(materialize: str):
     return edit(
         kube_entries(),
-        INTEGRATION,
+        CONNECTOR,
         'materialize: { file: { env: KUBECONFIG, mode: "0600" } }',
         f"materialize: {materialize}",
     )
@@ -434,7 +434,7 @@ def test_non_secret_names_must_be_in_the_materialize_env_list():
     entries = with_materialize("{ env: [PGHOST, PGPASSWORD], nonSecret: [PGHOST, PGPORT] }")
     d = only(entries, "E_NON_SECRET_UNKNOWN")
     assert (d.file, d.path) == (
-        INTEGRATION,
+        CONNECTOR,
         "/credentialTypes/kubernetes~1kubeconfig/materialize/nonSecret/1",
     )
     assert "PGPORT" in d.message
@@ -526,8 +526,8 @@ def test_schema_files_must_be_json_objects():
     entries = put(kube_entries(), "skills/k8s-workload-health/schemas/rollout.v1.json", "{nope")
     d = only(entries, "E_SCHEMA_FILE_INVALID")
     assert d.path == "/tasks/0/outputs/rollout/schema"
-    entries = put(kube_entries(), "integration/facets.yaml", FACETS)
-    entries = put(entries, "integration/schemas/replicas.v1.json", "42")
+    entries = put(kube_entries(), "connector/facets.yaml", FACETS)
+    entries = put(entries, "connector/schemas/replicas.v1.json", "42")
     assert only(entries, "E_SCHEMA_FILE_INVALID").path == "/facets/0/schema"
 
 
@@ -535,7 +535,7 @@ def test_schema_files_must_be_json_objects():
 
 SINCE = "      since: { type: duration, default: 30m, description: Look-back window }\n"
 ROLLOUT = "skills/k8s-workload-health/schemas/rollout.v1.json"
-RBAC = "integration/schemas/rbac-rule.json"
+RBAC = "connector/schemas/rbac-rule.json"
 
 
 def test_an_input_pattern_re2_cannot_compile_is_reported_at_the_keyword():
@@ -606,10 +606,10 @@ def test_an_object_input_inline_schema_and_file_patterns_are_reported():
 
 
 def test_a_facet_schema_pattern_is_reported():
-    entries = put(kube_entries(), "integration/facets.yaml", FACETS)
-    entries = put(entries, "integration/schemas/replicas.v1.json", '{"pattern": "(?=a)"}')
+    entries = put(kube_entries(), "connector/facets.yaml", FACETS)
+    entries = put(entries, "connector/schemas/replicas.v1.json", '{"pattern": "(?=a)"}')
     d = only(entries, "E_SCHEMA_PATTERN")
-    assert (d.file, d.path) == ("integration/schemas/replicas.v1.json", "/pattern")
+    assert (d.file, d.path) == ("connector/schemas/replicas.v1.json", "/pattern")
 
 
 def test_a_permission_schema_pattern_is_reported_once_and_skips_rule_evaluation():

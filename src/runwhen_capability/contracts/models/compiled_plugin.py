@@ -9,7 +9,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, RootModel, constr
 
 from . import agent_template_params, common, skill_frontmatter
-from . import integration as integration_1
+from . import connector as connector_1
 
 
 class Compiler(BaseModel):
@@ -143,6 +143,7 @@ class Task(BaseModel):
         description="object kinds this task changes or reads from the ledger (D147)",
         min_length=1,
     )
+    connector: common.Slug | None = None
 
 
 class Rule(BaseModel):
@@ -273,6 +274,7 @@ class CompiledTask(BaseModel):
         description="object kinds this task changes or reads from the ledger (D147)",
         min_length=1,
     )
+    connector: common.Slug | None = None
 
 
 class CompiledOutput1(BaseModel):
@@ -333,18 +335,19 @@ class Agents(BaseModel):
     params: agent_template_params.AgentTemplateParams
 
 
-class Integration(BaseModel):
+class Connectors(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
     )
-    definition: integration_1.Integration
+    definition: connector_1.Connector
     dir: str | None = Field(
         None,
-        description="v2 layout only: the connector folder that relative file refs of `definition` (auth method scripts) resolve against; omitted means integration/",
+        description="v2 layout only: the connector folder that relative file refs of `definition` (auth method scripts) resolve against; omitted means connector/",
         pattern="^connectors/[a-z0-9][a-z0-9-]*$",
     )
     permissionSchema: dict[str, Any] | None = None
     facetSchemas: dict[str, dict[str, Any]] | None = None
+    principalSchema: dict[str, Any] | None = None
 
 
 class CompiledPlugin(BaseModel):
@@ -361,7 +364,6 @@ class CompiledPlugin(BaseModel):
         ...,
         description="plugin.yaml as authored, or the synthetic `workspace` plugin a workspace skill revision compiles to (plugin.schema keeps `workspace` reserved, so authors cannot use it). Discriminated by `name`, so a broken plugin block reports the exact field.",
     )
-    integration: Integration | None
     skills: list[Skill]
     tasks: list[Task]
     rules: list[Rule]
@@ -374,3 +376,4 @@ class CompiledPlugin(BaseModel):
         None,
         description="The plugin's agent templates (D149), by name: the three files of agents/<name>/ as authored, and params.yaml parsed.",
     )
+    connectors: dict[constr(max_length=64, pattern=r"^[a-z0-9]+(-[a-z0-9]+)*$"), Connectors]

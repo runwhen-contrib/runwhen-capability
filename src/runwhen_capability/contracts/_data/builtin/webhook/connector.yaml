@@ -1,8 +1,8 @@
-# The webhook integration (D143, D149): any system that can POST JSON becomes an event source.
+# The webhook connector (D143, D149): any system that can POST JSON becomes an event source.
 # Built into the platform, not shipped by any plugin; a connection that uses it pins
 # `webhook@1.0.0`. The connection's inputs say where in the body the event's fields are
 # (`fieldPaths`), so no plugin and no parse task is needed.
-apiVersion: runwhen.com/integration/v1
+apiVersion: runwhen.com/connector/v1
 platform: webhook
 title: Webhook
 description: Receive JSON events from any system that can POST to a URL, signed with a secret the platform generates.

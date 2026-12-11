@@ -14,14 +14,14 @@ knowledge have a fixed order, and it never depends on the order of the entries.
 A v2 plugin (layout.py) compiles to the same document: its connector, discovery and event
 folders are not skills (nothing in `skills[]`), their tasks are in `tasks[]` with `skill` =
 `<kind>-<folder>`, `ref` = `<plugin>:<kind>-<folder>/<task>` and `dir` = the folder, and
-`integration.dir` names the connector folder that the auth script refs resolve against.
+`connector.dir` names the connector folder that the auth script refs resolve against.
 A skill task has no `dir` (it is `skills/<skill>`).
 All paths inside the document (`script`, `files`, `schemaRef`) are relative to the
 plugin root, the same paths the lease and the archive use.
 
 A skill-only tree (a workspace skill revision: no plugin.yaml) compiles when the
 caller passes `workspace_revision`: plugin `workspace` at `0.0.0-rev.<n>`, task refs
-`workspace:<skill>/<task>`, no integration.
+`workspace:<skill>/<task>`, no connector.
 
 `compile_tree` raises `PluginInvalid` when `validate_tree` finds an error, and
 checks its own output against the schema before returning it.
@@ -34,6 +34,7 @@ import hashlib
 import json
 import posixpath
 from collections.abc import Iterable, Mapping
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 from .. import __version__
@@ -77,7 +78,7 @@ def compile_tree(
 ) -> dict:
     """The compiled-plugin document for `tree`. Raises PluginInvalid if validation
     finds an error (warnings do not block). `dependencies` are the required
-    integrations to validate against (see validate_tree); they do not change the output.
+    connectors to validate against (see validate_tree); they do not change the output.
 
     `workspace_revision` (>= 1) compiles a tree of skills, connectors, discovery and events
     (no plugin.yaml) as the workspace plugin at version `0.0.0-rev.<n>`; without it such a
@@ -123,7 +124,7 @@ def compile_tree(
         "apiVersion": API_VERSION,
         "compiler": {"name": "runwhen-capability", "version": sdk_version or __version__},
         "plugin": plugin,
-        "integration": _compile_integration(tree),
+        "connectors": _compile_connectors(tree),
         "skills": [_compile_skill(tree, name) for name in sorted(tree.skills)],
         "tasks": tasks,
         "rules": [_compile_rule(tree, stem) for stem in sorted(tree.rules)],
@@ -163,30 +164,43 @@ def _json_file(tree: PluginTree, path: str) -> dict:
     return json.loads(tree.files[path].decode("utf-8"))
 
 
-def _compile_integration(tree: PluginTree) -> dict | None:
-    if tree.integration is None:
-        return None
-    out: dict[str, Any] = {"definition": copy.deepcopy(tree.integration)}
-    permissions = tree.integration.get("permissions")
-    if isinstance(permissions, dict) and isinstance(permissions.get("schema"), str):
-        out["permissionSchema"] = _json_file(
-            tree, _integration_path(tree, "permissions", permissions["schema"])
+def _compile_connectors(tree: PluginTree) -> dict[str, dict]:
+    definitions = tree.connectors or (
+        {tree.connector["platform"]: tree.connector} if tree.connector else {}
+    )
+    out = {}
+    for name, definition in sorted(definitions.items()):
+        projection = replace(
+            tree,
+            connector=definition,
+            connector_sources=tree.sources_by_connector.get(name, tree.connector_sources),
+            connector_dir=f"connectors/{name}" if tree.connectors else tree.connector_dir,
         )
-    if tree.connector_dir is not None:
-        out["dir"] = tree.connector_dir
-    facet_schemas = {
-        facet["key"]: _json_file(tree, _integration_path(tree, "facets", facet["schema"]))
-        for facet in tree.integration.get("facets") or []
-    }
-    if facet_schemas:
-        out["facetSchemas"] = facet_schemas
+        item: dict[str, Any] = {"definition": copy.deepcopy(definition)}
+        for key, target in (("permissions", "permissionSchema"), ("principal", "principalSchema")):
+            contract = definition.get(key)
+            if isinstance(contract, dict) and isinstance(contract.get("schema"), str):
+                item[target] = _json_file(
+                    projection, _connector_path(projection, key, contract["schema"])
+                )
+        if projection.connector_dir is not None:
+            item["dir"] = projection.connector_dir
+        facets = {
+            facet["key"]: _json_file(
+                projection, _connector_path(projection, "facets", facet["schema"])
+            )
+            for facet in definition.get("facets") or []
+        }
+        if facets:
+            item["facetSchemas"] = facets
+        out[name] = item
     return out
 
 
-def _integration_path(tree: PluginTree, key: str, ref: str) -> str:
-    """Tree path of a file ref of the integration key `key`: relative to the folder of the
-    file the key came from (integration/ in the v1 layout)."""
-    source = tree.integration_sources.get(key, "integration/integration.yaml")
+def _connector_path(tree: PluginTree, key: str, ref: str) -> str:
+    """Tree path of a file ref of the connector key `key`: relative to the folder of the
+    file the key came from (connector/ in the v1 layout)."""
+    source = tree.connector_sources.get(key, "connector/connector.yaml")
     return source.rpartition("/")[0] + "/" + posixpath.normpath(ref)
 
 
@@ -232,6 +246,9 @@ def _compile_tasks(tree: PluginTree, plugin_name: str, skill: SkillTree) -> list
             "description": task["description"],
             "script": script,
         }
+        binding = doc.get("connector") or runwhen.get("connector")
+        if isinstance(binding, str):
+            out["connector"] = binding
         if skill.kind != "skill":
             out["dir"] = skill.dir
         if "runtime" in doc:

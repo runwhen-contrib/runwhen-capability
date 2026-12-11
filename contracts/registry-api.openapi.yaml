@@ -532,13 +532,13 @@ components:
         reason: {type: string}
     PluginSummary:
       type: object
-      required: [name, latest, description, hasIntegration, source]
+      required: [name, latest, description, hasConnector, source]
       properties:
         name: {$ref: "#/components/schemas/PluginName"}
         latest: {type: [string, "null"], description: Newest non-withdrawn, non-prerelease version}
         latestPrerelease: {type: [string, "null"]}
         description: {type: string}
-        hasIntegration: {type: boolean}
+        hasConnector: {type: boolean}
         source: {$ref: "#/components/schemas/SourceRef"}
     VersionSummary:
       type: object
@@ -581,11 +581,11 @@ components:
           type: array
           items:
             type: object
-            required: [name, description, hasIntegration, versions]
+            required: [name, description, hasConnector, versions]
             properties:
               name: {$ref: "#/components/schemas/PluginName"}
               description: {type: string}
-              hasIntegration: {type: boolean}
+              hasConnector: {type: boolean}
               versions:
                 type: array
                 items: {$ref: "#/components/schemas/VersionSummary"}

@@ -35,6 +35,7 @@ class Runwhen(BaseModel):
     role: Role | Role5 | None = None
     appliesTo: common.AppliesTo | None = None
     tags: common.Tags | None = None
+    connector: common.Slug | None = None
 
 
 class SkillFrontmatter(BaseModel):

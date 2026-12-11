@@ -77,8 +77,8 @@ def test_kube_mini_compiles_and_checks_against_the_schema():
     ]
 
 
-def test_root_canonical_key_is_carried_into_the_integration_definition():
-    cluster = compiled()["integration"]["definition"]["types"]["cluster"]
+def test_root_canonical_key_is_carried_into_the_connector_definition():
+    cluster = compiled()["connectors"]["kubernetes"]["definition"]["types"]["cluster"]
     assert cluster["canonicalKey"] == "kubeSystemUid"
 
 
@@ -89,7 +89,7 @@ def test_sdk_version_override():
 def test_platform_ops_compiles():
     doc = compiled(platform_ops_entries())
     check("compiled-plugin", doc)
-    assert doc["integration"] is None
+    assert doc["connectors"] == {}
     assert task(doc, "papi-health/api-probe")["credentials"] == [{"type": "kubernetes/kubeconfig"}]
 
 
@@ -107,21 +107,21 @@ def test_skills_entries():
     assert skill["frontmatter"]["runwhen"]["role"] == "health"
 
 
-def test_integration_inlines_permission_and_facet_schemas():
+def test_connector_inlines_permission_and_facet_schemas():
     entries = put(
         kube_entries(),
-        "integration/facets.yaml",
+        "connector/facets.yaml",
         "facets:\n  - key: replicas\n    title: Replicas\n    appliesTo: { types: [deployment] }\n"
         "    populator: { kind: agent }\n    volatility: state\n"
         "    schema: ./schemas/replicas.v1.json\n",
     )
-    entries = put(entries, "integration/schemas/replicas.v1.json", '{"type": "integer"}')
-    integration = compiled(entries)["integration"]
-    assert integration["definition"]["platform"] == "kubernetes"
-    assert integration["definition"]["facets"][0]["key"] == "replicas"
-    assert integration["permissionSchema"]["required"] == ["verbs"]
-    assert integration["facetSchemas"] == {"replicas": {"type": "integer"}}
-    assert "facetSchemas" not in compiled()["integration"]
+    entries = put(entries, "connector/schemas/replicas.v1.json", '{"type": "integer"}')
+    connector = compiled(entries)["connectors"]["kubernetes"]
+    assert connector["definition"]["platform"] == "kubernetes"
+    assert connector["definition"]["facets"][0]["key"] == "replicas"
+    assert connector["permissionSchema"]["required"] == ["verbs"]
+    assert connector["facetSchemas"] == {"replicas": {"type": "integer"}}
+    assert "facetSchemas" not in compiled()["connectors"]["kubernetes"]
 
 
 def test_task_resolution_defaults_and_inheritance():
@@ -551,7 +551,7 @@ def test_a_workspace_skill_revision_compiles_as_the_workspace_plugin():
         "version": "0.0.0-rev.7",
         "description": "Workspace skill nightly-export-check",
     }
-    assert doc["integration"] is None
+    assert doc["connectors"] == {}
     assert [t["ref"] for t in doc["tasks"]] == ["workspace:nightly-export-check/export-fresh"]
     assert doc["tasks"][0]["script"] == "skills/nightly-export-check/scripts/export_fresh.sh"
     assert doc["rules"] == [] and doc["knowledge"] == []

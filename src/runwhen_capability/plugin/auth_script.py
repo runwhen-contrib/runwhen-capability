@@ -3,7 +3,7 @@ the task script, and hand back what it produced.
 
     result = run_script_plan(
         plan,                          # lease credentials[].authPlan whose method is a `script`
-        files=files, executable=executable,   # the integration plugin's archive, read
+        files=files, executable=executable,   # the connector plugin's archive, read
         reference=[("key.json", b"...")],     # materialized[].reference, decoded
         work_dir=task_dir / "auth-0",  # a fresh path under the task's 0700 secrets directory
         timeout_s=60.0,
@@ -20,7 +20,7 @@ SCREAMING_SNAKE; a value that is not a string as JSON), and where it writes: `RW
 when the credential type materializes as a file (the plan's `materialize.file`), else
 `RW_AUTH_OUT_ENV` (`NAME=value` lines; a value holds no newline), and `RW_AUTH_OUT_ERROR`
 (one `{code, message}` JSON line, the code from the closed D64 set). The script runs with the
-working directory of the integration plugin's root (the archive's root, where `integration/`
+working directory of the connector plugin's root (the archive's root, where `connector/`
 is), `.py` under `python3` and `.sh` under `bash -euo pipefail`, in bundle.py's child runner
 discipline: the host's environment minus the host-only variables, every RW_* and XDG_*
 variable (so the executor token is never visible to it), a private HOME and TMPDIR under
@@ -62,8 +62,8 @@ _log = logging.getLogger("runwhen_capability.plugin.auth_script")
 
 #: The longest an auth script may run, whatever the request's deadline allows.
 MAX_SECONDS = 60.0
-#: Where a script's files are in the integration's archive.
-INTEGRATION_DIR = "integration"
+#: Where a script's files are in the connector's archive.
+CONNECTOR_DIR = "connector"
 
 #: What a script may leave: a kubeconfig or key file is KBs; this is a sanity bound.
 _MAX_OUTPUT_BYTES = 1024 * 1024
@@ -102,9 +102,9 @@ _CONNECTOR_SCRIPT = re.compile(r"connectors/[a-z0-9]+(-[a-z0-9]+)*/")
 def script_archive_path(rel: str) -> str:
     """The path in the plugin's archive of a plan's `method.script.path`: a v2 connector's
     script is plugin-root relative (`connectors/<name>/auth/<file>`) and is used as it is;
-    any other path is relative to `integration/` (CONTRACTS.md "Integration").
+    any other path is relative to `connector/` (CONTRACTS.md "Connector").
     AuthScriptError(invalid_input) for an absolute path, `..`, an empty part, a backslash or a
-    NUL: nothing outside `integration/` or `connectors/<name>/` is ever run."""
+    NUL: nothing outside `connector/` or `connectors/<name>/` is ever run."""
     posix = PurePosixPath(rel)
     if (
         not isinstance(rel, str)
@@ -116,11 +116,11 @@ def script_archive_path(rel: str) -> str:
     ):
         raise AuthScriptError(
             "invalid_input",
-            f"auth script path {rel!r} is not a path inside integration/ or connectors/<name>/",
+            f"auth script path {rel!r} is not a path inside connector/ or connectors/<name>/",
         )
     if _CONNECTOR_SCRIPT.match(rel):
         return rel
-    return f"{INTEGRATION_DIR}/{rel}"
+    return f"{CONNECTOR_DIR}/{rel}"
 
 
 def input_env_var(name: str) -> str:

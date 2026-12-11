@@ -53,7 +53,7 @@ class PinnedPlugin(RootModel[str]):
 class QualifiedType(RootModel[str]):
     root: str = Field(
         ...,
-        description="<integration>/<type>",
+        description="<connector>/<type>",
         pattern="^[a-z0-9]+(-[a-z0-9]+)*/[a-z0-9]+([.-][a-z0-9]+)*$",
     )
 
@@ -61,7 +61,7 @@ class QualifiedType(RootModel[str]):
 class AppliesToType(RootModel[str]):
     root: str = Field(
         ...,
-        description="<integration>/<type>, or a bare <integration> (D160: an alias for <integration>/connection)",
+        description="<connector>/<type>, or a bare <connector> (D160: an alias for <connector>/connection)",
         pattern="^[a-z0-9]+(-[a-z0-9]+)*(/[a-z0-9]+([.-][a-z0-9]+)*)?$",
     )
 
@@ -69,7 +69,7 @@ class AppliesToType(RootModel[str]):
 class TypeRef(RootModel[str]):
     root: str = Field(
         ...,
-        description="a type of this integration (`deployment`) or a qualified one (`kubernetes/namespace`)",
+        description="a type of this connector (`deployment`) or a qualified one (`kubernetes/namespace`)",
         pattern="^([a-z0-9]+(-[a-z0-9]+)*/)?[a-z0-9]+([.-][a-z0-9]+)*$",
     )
 
@@ -297,7 +297,7 @@ class ArtifactRef(BaseModel):
 
 class PermissionRule(RootModel[dict[str, Any]]):
     """
-    one permission in the source system's own terms (D68); validated against the integration's permissions.schema
+    one permission in the source system's own terms (D68); validated against the connector's permissions.schema
     """
 
     root: dict[str, Any] = Field(..., min_length=1)
@@ -321,7 +321,7 @@ class CanonicalKey(BaseModel):
 
 class RootIdentity(BaseModel):
     """
-    The identity-bearing value an integration's discovery or permissionCheck task reports for the connection's root; papi re-keys the root to `<name>=<value>` (CONTRACTS.md, Discovery sync).
+    The identity-bearing value an connector's discovery or permissionCheck task reports for the connection's root; papi re-keys the root to `<name>=<value>` (CONTRACTS.md, Discovery sync).
     """
 
     model_config = ConfigDict(
@@ -333,7 +333,7 @@ class RootIdentity(BaseModel):
 class ObjectKind(RootModel[str]):
     root: str = Field(
         ...,
-        description="<integration>/<object type>, e.g. servicenow/comment, github/pull_request (D147)",
+        description="<connector>/<object type>, e.g. servicenow/comment, github/pull_request (D147)",
         max_length=128,
         pattern="^[a-z0-9-]+/[a-z0-9_.-]+$",
     )

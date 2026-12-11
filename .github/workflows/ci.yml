@@ -18,6 +18,13 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Checkout unchanged current plugins
+        uses: actions/checkout@v4
+        with:
+          repository: runwhen-contrib/runwhen-plugins
+          ref: e24f09f9fbe590f001e3bdfc4bdd380af44b3fda
+          path: .current-plugins
+
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
@@ -27,6 +34,8 @@ jobs:
         run: python3 -m pip install --quiet -e ".[dev]"
 
       - name: pytest
+        env:
+          RUNWHEN_PLUGINS_DIR: ${{ github.workspace }}/.current-plugins/plugins
         run: python3 -m pytest -q
 
       - name: ruff check

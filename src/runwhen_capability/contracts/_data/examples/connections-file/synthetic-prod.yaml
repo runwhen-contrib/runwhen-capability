@@ -2,14 +2,14 @@
 apiVersion: runwhen.com/connections/v1
 connections:
   - name: prod-east
-    integration: kubernetes
+    connector: kubernetes
     authMethod: gke
     credentialRef: { kind: vault, ref: secret/data/rw/gcp-prod-sa }
     inputs: { project: acme-prod, location: us-east1, cluster: prod-east }
     runner: runner-a
     root: kubernetes/clusters/prod-east
   - name: pgbouncer-papi
-    integration: generic
+    connector: generic
     authMethod: env
     credentialRef:
       kind: k8s-secret

@@ -53,7 +53,7 @@ def edit(entries: list[TreeEntry], path: str, old: str, new: str) -> list[TreeEn
 
 
 def platform_ops_entries() -> list[TreeEntry]:
-    """runwhen-platform-ops (42b): three skills, requires kubernetes, no integration.
+    """runwhen-platform-ops (42b): three skills, requires kubernetes, no connector.
     Scripts and schema files are stubs named by the tasks files."""
     entries = [
         TreeEntry(

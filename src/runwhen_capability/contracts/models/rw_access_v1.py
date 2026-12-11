@@ -21,7 +21,7 @@ class Rule(BaseModel):
 
 class AccessReport(BaseModel):
     """
-    Output kind of an integration's permissionCheck task (D68): a verdict per declared rule.
+    Output kind of an connector's permissionCheck task (D68): a verdict per declared rule.
     """
 
     model_config = ConfigDict(

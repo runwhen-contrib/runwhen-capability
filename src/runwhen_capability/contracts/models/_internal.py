@@ -99,7 +99,7 @@ class AuthPlan(BaseModel):
         extra="forbid",
     )
     connection: common.Slug | None = None
-    integration: common.PinnedPlugin | None = None
+    connector: common.PinnedPlugin | None = None
     authMethod: common.Slug | None = None
     credentialType: common.CredentialTypeName
     reference: common.CredentialRef

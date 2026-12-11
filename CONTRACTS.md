@@ -9,7 +9,7 @@ cannot: who produces and consumes each document, the rules that are not
 expressible in JSON Schema, and the calls made at freeze.
 
 Design source: the V13 wiki ([skill spec](https://wiki.sdlc.shared.runwhen.com/#42a-skill-spec),
-[integration spec](https://wiki.sdlc.shared.runwhen.com/#41a-integration-spec),
+[connector spec](https://wiki.sdlc.shared.runwhen.com/#41a-connector-spec),
 [connections](https://wiki.sdlc.shared.runwhen.com/#50-connections-credentials),
 [registry](https://wiki.sdlc.shared.runwhen.com/#49-plugin-registry),
 [rules and knowledge](https://wiki.sdlc.shared.runwhen.com/#52-rules-and-knowledge),
@@ -64,7 +64,7 @@ or `$id` changes only on an incompatible change.
 | Seam | Schema | Producer → consumer | Lanes |
 |---|---|---|---|
 | Plugin manifest | `plugin` | author → SDK, registry, papi | F → A, D, B |
-| Integration | `integration` (merge of `integration.yaml`, `types`, `facets`, `dependencies`) | author → SDK, papi | F → A, B, C |
+| Connector | `connector` (merge of `connector.yaml`, `types`, `facets`, `dependencies`) | author → SDK, papi | F → A, B, C |
 | Skill | `skill-frontmatter`, `tasks` | author → SDK → papi, agent | F → A → B, E |
 | Rules, knowledge | `rule-frontmatter`, `knowledge-frontmatter` | author → SDK → papi, agent | F → A → E |
 | Compiled plugin | `compiled-plugin` | `rwtask compile`, registry ingest → registry index, papi | A, D → B, D, E |
@@ -78,22 +78,22 @@ or `$id` changes only on an incompatible change.
 ## Plugin format
 
 **`plugin.yaml`.** `name` (slug; `workspace` and `runwhen` are reserved),
-`version` (semver; the integration and every skill inherit it, D20),
+`version` (semver; the connector and every skill inherit it, D20),
 `description`, optional `requires` and `extends` (name → npm-style range;
 `requires.platform` is a CalVer range for papi features), `license`. A git tag
 `<name>/v<version>` is a release (CAP-13, D73).
 
-**Integration.** At most one per plugin. The loader reads every file under
-`integration/` and merges the top-level keys; a key in two files is an error.
+**Connector.** At most one per plugin. The loader reads every file under
+`connector/` and merges the top-level keys; a key in two files is an error.
 `authMethods.<m>.script`, `permissions.schema` and facet `schema` paths are
-relative to `integration/`. Types are qualified `<platform>/<type>` everywhere
-outside the integration (`appliesTo`, connections, leases); inside it, a bare
-name means this platform's type and `parent` may name an extended integration's
+relative to `connector/`. Types are qualified `<platform>/<type>` everywhere
+outside the connector (`appliesTo`, connections, leases); inside it, a bare
+name means this platform's type and `parent` may name an extended connector's
 type (`kubernetes/namespace`).
 
 | Block | Rules the schema does not carry |
 |---|---|
-| `types` | Exactly one type is `root` (with `rootKey`); every other type has a `parent` whose chain ends at a root. Path = `platform/<plural>/<name>/…` down the chain. Names and parents never change (D21). The root may also name a `canonicalKey` (camelCase, e.g. Kubernetes `kubeSystemUid`), the identity-bearing value the integration's discovery or permissionCheck task reports for the root; see "Canonical root key" under Discovery sync. A `canonicalKey` on a non-root type is a schema error. |
+| `types` | Exactly one type is `root` (with `rootKey`); every other type has a `parent` whose chain ends at a root. Path = `platform/<plural>/<name>/…` down the chain. Names and parents never change (D21). The root may also name a `canonicalKey` (camelCase, e.g. Kubernetes `kubeSystemUid`), the identity-bearing value the connector's discovery or permissionCheck task reports for the root; see "Canonical root key" under Discovery sync. A `canonicalKey` on a non-root type is a schema error. |
 | `credentialTypes` | Name prefix is the platform (`kubernetes/kubeconfig`), except `generic/*` and the platform-minted `runwhen/sync`. `materialize.env: {fromTaskVars: true}` means the task names the variables (`generic/env`). `materialize.nonSecret` (contracts-v5) lists the `env` names whose values are not secret: a non-empty, unique subset of the `env` list, so only with `env` as a list of names (not with `fromTaskVars`, not with `file`); validation reports a name that `env` does not list as `E_NON_SECRET_UNKNOWN`. Every other materialized value is secret and a `file` always is (see "Auth plan"). |
 | `credentialTypes` `content` | Optional token naming what the type's material is (`kubeconfig` for `kubernetes/kubeconfig`); used to match references (call F1). |
 | `authMethods` | Exactly one of `native` (`passthrough`, `in-cluster-token`) or `script`. `accepts` lists reference kinds and/or content tokens (call F1). `in-cluster-token` only produces a file-materialized type. |
@@ -102,8 +102,8 @@ type (`kubernetes/namespace`).
 | `recognizers` | `when` is OR across matchers; a matcher ANDs `labels` equality and `doc` equalities (key = JMESPath over the resource's doc). `propose` values may use `{{name}}`, `{{namespace}}`, `{{labels.<k>}}`, `{{doc.<jmespath>}}`. |
 | `rules` (dependency) | Today's shape (`shared/resources/packs.py`); `from`/`to.platform` defaults to this platform; `edgeType` is a core type or one in `edgeTypes`. |
 
-The generic integration is built into the platform, not a plugin:
-[`contracts/builtin/generic/integration.yaml`](contracts/builtin/generic/integration.yaml),
+The generic connector is built into the platform, not a plugin:
+[`contracts/builtin/generic/connector.yaml`](contracts/builtin/generic/connector.yaml),
 pinned as `generic@1.0.0` on its connections.
 
 **`SKILL.md`.** Agent Skills keys (`name` = folder name, `description` ≤1024,
@@ -245,7 +245,7 @@ registry never package it (archive.md section 2), so a script must not read it a
 (`rwtask validate` warns `W_SCRIPT_READS_TESTS`).
 
 `<NAME>` is the camelCase name in SCREAMING_SNAKE (`latencyThresholdMs` →
-`RW_SETTING_LATENCY_THRESHOLD_MS`). Identity fields are the integration's
+`RW_SETTING_LATENCY_THRESHOLD_MS`). Identity fields are the connector's
 (`cluster`, `namespace`, `name` for a Kubernetes namespaced type).
 
 Only the top-level setting names are snake_cased (`ctx.settings.latency_threshold_ms`). An
@@ -266,7 +266,7 @@ What `rwtask compile` writes next to the archive and the registry index serves
 plugin version's one identity. It lets papi validate, match and preview without
 unpacking (D29, D23):
 
-- `plugin` as authored; `integration.definition` (merged), with the permission
+- `plugin` as authored; `connector.definition` (merged), with the permission
   schema and facet schemas **inlined**;
 - `skills[]`: frontmatter, `SKILL.md` hash, file list, task names (the body stays
   in the archive);
@@ -355,12 +355,12 @@ the produced type's `content` (a Secret holding a GCP key never matches the
 kubeconfig method). A content token in `accepts` (`gcp-sa-key`) matches a
 reference with that `content` on any storage kind.
 
-**Connection record.** `name`, `integration` pinned `<plugin>@<version>`,
+**Connection record.** `name`, `connector` pinned `<plugin>@<version>`,
 `authMethod`, `credentialRef` (never material), `inputs` (configuration, never
 secrets), `runner`, **either** `root` (a resource path, D50) **or** `selector`
 (generic connections only, D44), `priority`, `state` (`proposed`, `active`,
 `paused`, `disabled`), `origin` (`inventory`, `manual`, `declared`), and
-`verified {status, at, integration, rules: {<permission hash>: verdict}}`. A
+`verified {status, at, connector, rules: {<permission hash>: verdict}}`. A
 verdict is `granted`, `denied`, `unverified`, or `{verdict: partial, scope: [...]}`
 (D68); only `denied` excludes the connection (D29, D46).
 
@@ -376,12 +376,12 @@ runner's own credentials are never reported. Proposals match entries against
 installed auth methods (above); `derived` inputs are filled from `hints`.
 
 **`connections.yaml`** (CON-10): the same fields as the record minus the
-lifecycle ones, with `integration` as a plugin name (the installed version is
+lifecycle ones, with `connector` as a plugin name (the installed version is
 pinned when papi reconciles).
 
 **Auth plan** (D67). papi compiles one per credential per run from the pinned
 method: `credentialType`, `reference`, the `method` (`native`, or `script {path,
-archive}` from the integration's plugin archive, which may differ from the
+archive}` from the connector's plugin archive, which may differ from the
 task's plugin), resolved `inputs` (derived ones included) and the credential
 type's `materialize` target (for `generic/env`, the task's variables), `nonSecret` included
 when the type declares it (contracts-v5). Executors
@@ -404,8 +404,8 @@ The script contract:
 
 | | |
 |---|---|
-| Runs in | the executor, in the task's runtime image (which ships `gke-gcloud-auth-plugin`, `aws`, `kubelogin`), before the task script; working dir = the integration's plugin root |
-| Script | `method.script.path` is relative to the integration's `integration/` directory, exactly as the definition writes it: `auth/gke.py` runs `<archive root>/integration/auth/gke.py`. papi and the runner pass it verbatim; an absolute path, `..` or an empty segment fails the task `invalid_input`. The working dir (above) is the archive root, one level up |
+| Runs in | the executor, in the task's runtime image (which ships `gke-gcloud-auth-plugin`, `aws`, `kubelogin`), before the task script; working dir = the connector's plugin root |
+| Script | `method.script.path` is relative to the connector's `connector/` directory, exactly as the definition writes it: `auth/gke.py` runs `<archive root>/connector/auth/gke.py`. papi and the runner pass it verbatim; an absolute path, `..` or an empty segment fails the task `invalid_input`. The working dir (above) is the archive root, one level up |
 | Interpreter | by extension: `.py` → `python3`, `.sh` → `bash` with `set -euo pipefail` |
 | Reference | `RW_AUTH_REF_DIR/<key>` per key of a secret/vault/file reference (`value` when it has one unnamed value), written from `materialized[].reference` and kept until the task ends; nothing for `in-cluster-sa` (standard SA mount) or `cloud-identity` (ambient). A k8s-secret, vault or file reference without `materialized[].reference` fails the task `invalid_input` |
 | Inputs | `RW_AUTH_INPUT_<NAME>` |
@@ -467,28 +467,28 @@ names, `durationMs`, and per-step `errors[]` (D64 errors, e.g.
 `permission_denied` scoped to a namespace), which replace the pack's
 `featureGroups`.
 
-**`rw.access.v1`** is the output of an integration's `permissionCheck` task:
+**`rw.access.v1`** is the output of an connector's `permissionCheck` task:
 one entry per rule it was asked about, `{hash, rule, verdict, scope?,
-evidence?}`; `partial` requires `scope` in the integration's own terms
+evidence?}`; `partial` requires `scope` in the connector's own terms
 (namespaces for Kubernetes). papi asks with the union of rules declared by the
 installed skills (CON-3) and stores the verdicts on the connection.
 
-**Entry-point inputs.** What the platform passes when it runs an integration's
+**Entry-point inputs.** What the platform passes when it runs an connector's
 entry-point tasks (agreed with lanes C and F, 2026-11-04):
 
 | Entry point | Lease `inputs` the platform sends | The task declares | Output |
 |---|---|---|---|
-| `permissionCheck` | `{"rules": [<permission>, …]}`: the deduplicated union of the rules the workspace's installed skills declare for this integration, at most 500 per run (papi batches beyond that), any order | a required input `rules` (`type: object[]`); integration-specific extras must be optional with defaults (Kubernetes: `namespaces`, empty = every namespace the identity can list), and the platform never sends them | `access` of `kind: rw.access.v1`: exactly one entry per input rule, in input order, `hash = permission_hash(rule)`, `rule` echoed; a rule the task cannot evaluate is `unverified`, never dropped. papi recomputes each hash and matches by it |
+| `permissionCheck` | `{"rules": [<permission>, …]}`: the deduplicated union of the rules the workspace's installed skills declare for this connector, at most 500 per run (papi batches beyond that), any order | a required input `rules` (`type: object[]`); connector-specific extras must be optional with defaults (Kubernetes: `namespaces`, empty = every namespace the identity can list), and the platform never sends them | `access` of `kind: rw.access.v1`: exactly one entry per input rule, in input order, `hash = permission_hash(rule)`, `rule` echoed; a rule the task cannot evaluate is `unverified`, never dropped. papi recomputes each hash and matches by it |
 | `discovery` | `{}`: discovery is driven by settings and the connection's root | settings only (e.g. Kubernetes `namespaces`) | `summary` of `kind: rw.discovery.summary.v1`; resources go through the sync API |
-| `cli` | `{"command": "<arguments>"}` | a required input `command` (`type: string`); allowlists live in settings | the integration's own output (text or artifact) |
+| `cli` | `{"command": "<arguments>"}` | a required input `command` (`type: string`); allowlists live in settings | the connector's own output (text or artifact) |
 
 **Canonical root key** (contracts-v3, call F21). `rootKey` is the provisional
 key papi dedupes a root on when a connection is confirmed, before the
-integration has run anything. In-cluster and private values collide across
+connector has run anything. In-cluster and private values collide across
 clusters (in-cluster `apiServer` is the service-range IP: 10.96.0.1 on
 kind/kubeadm, 10.0.0.1 on AKS), so until a canonical key is reported papi scopes
 in-cluster and private keys by runner (`runner:<uuid>|<server>`). When the root
-type declares `canonicalKey: <name>`, the integration's first discovery run (the
+type declares `canonicalKey: <name>`, the connector's first discovery run (the
 summary) or permission check (the access report) may report
 `root: {canonicalKey: {name, value}}`, with `name` equal to the declared name
 (`kubeSystemUid`: the `kube-system` namespace UID, which is the same whichever
@@ -544,17 +544,17 @@ every wiki example valid.
 | F4 | Every setting has a `default`. | D41 says "defaulted"; a task must run on a fresh install. |
 | F5 | `skipped` is a fourth status, with `reason` and no errors. | 42a: a task that can't decide returns `failed` or `skipped`; today's SDK has `ctx.skip`. |
 | F6 | Envelope gains optional platform-filled `provenance`, `dryRun`, `logTail`. | VER-6 and CAP-14 need them; adding later would be a v2 change. |
-| F7 | Auth plans run before the task script where credentials resolve: native methods in the runner (`materialized[]` to the executor), scripts as an SDK pre-step in the executor, files under `$RW_CREDENTIALS_DIR` deleted when the task ends. Auth scripts live in the plugin archive under `integration/auth/`; the plan carries that archive. | The runner has no per-task pod or init container (lane C); "gone with the task" replaces "gone with the pod" while O10 is open. Keeps auth code hash-verified with its integration; a papi skill (plugin A) uses kubernetes' GKE script (plugin B). |
-| F8 | Permission canonicalization treats every list as a set and drops empty keys. | One rule hashed the same by papi, runner and CI, for every integration's permission shape. |
+| F7 | Auth plans run before the task script where credentials resolve: native methods in the runner (`materialized[]` to the executor), scripts as an SDK pre-step in the executor, files under `$RW_CREDENTIALS_DIR` deleted when the task ends. Auth scripts live in the plugin archive under `connector/auth/`; the plan carries that archive. | The runner has no per-task pod or init container (lane C); "gone with the task" replaces "gone with the pod" while O10 is open. Keeps auth code hash-verified with its connector; a papi skill (plugin A) uses kubernetes' GKE script (plugin B). |
+| F8 | Permission canonicalization treats every list as a set and drops empty keys. | One rule hashed the same by papi, runner and CI, for every connector's permission shape. |
 | F9 | Rule budget: 80 words per rule body, 10 rules per plugin. | D60 asked for numbers at freeze; the wiki's example rules are 10–25 words. |
 | F10 | The archive is lane D's deterministic uncompressed ustar (no `contentHash`; the compiled plugin lives beside it, not in it). Limits 64 MiB, 10 000 files, 16 MiB per file. | One hash everywhere, independent of zlib; D35 puts limits on the archive. |
 | F11 | A connection has `root` xor `selector`; `selector` is for generic connections. | D50 (one root) and D44 (generic scoped by selector). |
 | F12 | Recognizer = `from` + `when` (label and JMESPath `doc` equalities, OR across matchers) + `propose`. | No predicate grammar anywhere (D70); page 51's `when:` string sketch predates D68/D69 and is superseded. |
-| F13 | `workspace` and `runwhen` are reserved plugin names; the generic integration is built in as `generic@1.0.0`. | `workspace:<skill>` references (SK5); one shared generic definition for lanes C and F. A skill without `runtime:` compiles with no runtime (0.6.0; it was `generic@1`): papi picks the workspace default. |
+| F13 | `workspace` and `runwhen` are reserved plugin names; the generic connector is built in as `generic@1.0.0`. | `workspace:<skill>` references (SK5); one shared generic definition for lanes C and F. A skill without `runtime:` compiles with no runtime (0.6.0; it was `generic@1`): papi picks the workspace default. |
 | F14 | Workspace skill revisions lease as `skills/<skill>/**` trees, version `0.0.0-rev.<n>`, inline up to 256 KiB with the sha256 of the archive they would build. | One runner path for plugins and workspace skills (D35 allows inline). A revision whose `tasks.yaml` has no `runtime:` leases with the workspace default runtime, chosen by papi at lease time. |
 | F15 | No author `retries` field: the platform retries infrastructure failures, and only for `idempotent: true` tasks (CAP-7). | 42a: "idempotent is a hint; the platform retries infrastructure failures only". |
 | F16 | Facet populator kinds are `projection`, `rollup` (a discovery-task output) and `agent`; `schema` is required. | D66/IN6; today's `task` kind becomes `rollup`. |
-| F17 | `apiVersion` is required only in `tasks.yaml`; optional elsewhere. | The wiki's `plugin.yaml` and one-file integration examples omit it. |
+| F17 | `apiVersion` is required only in `tasks.yaml`; optional elsewhere. | The wiki's `plugin.yaml` and one-file connector examples omit it. |
 | F18 | Claude Code's extra frontmatter keys (`argument-hint`, `model`, `user-invocable`) are rejected. | SK7 strict; add them in v2 if a skill needs one. |
 | F19 | Plugin files are YAML 1.2; `load_yaml` is the reference loader for Python. | YAML 1.1 turns the kubernetes alias `no` into `false`; every lane must parse the same way. |
 | F20 | `rw.discovery.v1` keeps today's open/items/commit API: no edges payload (rule-derived), discovered types move from the pack `PUT` to `open`, `summary` on commit replaces `stats`, `taskRun` replaces `capabilityRunUuid`. | Smallest change to working code; static types now register at install. |
@@ -574,7 +574,7 @@ Additive: no field was removed and every document that validated under
 
 | # | Change | Affects |
 |---|---|---|
-| V2-1 | `compiled-plugin`'s `plugin` also accepts the synthetic workspace plugin `{name: workspace, version: 0.0.0-rev.<n>, description}`; `compile_tree` / `compile_entries` take `workspace_revision=` and compile a workspace tree with no plugin.yaml: skills and, from D155, one connector, discovery or event folder (refs `workspace:<name>/<task>`; `integration: null` unless it has a connector). `compiledTask.runtime` and the compiled skill's `runtime` are optional (0.6.0): absent when `tasks.yaml` has no `runtime:`, passed through unchanged when it has one. `plugin.schema` is unchanged: authors still cannot name a plugin `workspace`. | B (ingest and lease of workspace skills), C |
+| V2-1 | `compiled-plugin`'s `plugin` also accepts the synthetic workspace plugin `{name: workspace, version: 0.0.0-rev.<n>, description}`; `compile_tree` / `compile_entries` take `workspace_revision=` and compile a workspace tree with no plugin.yaml: skills and, from D155, one connector, discovery or event folder (refs `workspace:<name>/<task>`; `connector: null` unless it has a connector). `compiledTask.runtime` and the compiled skill's `runtime` are optional (0.6.0): absent when `tasks.yaml` has no `runtime:`, passed through unchanged when it has one. `plugin.schema` is unchanged: authors still cannot name a plugin `workspace`. | B (ingest and lease of workspace skills), C |
 | V2-2 | Every path in a compiled-plugin document is plugin-root-relative (`skills/<skill>/scripts/x.sh`); the `synthetic-runwhen-platform-ops` example said skill-relative. Stated under "Compiled plugin"; a test checks every compiled-plugin example. | D (used the example as a template), B |
 | V2-5 | "What a script sees" names `RW_TASK_CONTRACT=v13`, the bash helpers (`rw_error`, `rw_output_append`, `rw_output_set`, ...), `$RW_OUT`, `$RW_LIB_DIR`, strict mode with `rw.sh` preloaded, and `runwhen_capability.testing`. Documentation only. | F (skill authors) |
 | V2-6 | S13: plugin-authored JSON Schemas (task input `pattern`, settings, output, facet and permission schemas, compact notation) are evaluated with RE2, not Python `re`: new dependency `google-re2`, `contracts.validator_for_plugin_schema(schema)` and `contracts.check_plugin_schema(schema)`, and `rwtask validate` / ingest report `E_SCHEMA_PATTERN` (a pattern RE2 cannot compile: lookaround, backreferences) and `E_SCHEMA_REF` (a `$ref` that leaves the schema). Plugins that used lookaround in a pattern must rewrite it. | B (papi re-validation, CAP-5), D (registry ingest), F (authors) |
@@ -587,7 +587,7 @@ Additive: no field was removed and every document that validated under
 
 | # | Change | Affects |
 |---|---|---|
-| V2-3 | Canonical root key. `types.yaml`: a root type may declare `canonicalKey: <camelName>` (Kubernetes: `kubeSystemUid`); on a non-root type it is a schema error. `common.schema.json#/$defs/rootIdentity` is `{canonicalKey: {name, value}}`; `rw.discovery.summary.v1` and `rw.access.v1` each gain an optional top-level `root` of that shape. papi re-keys the root to `<name>=<value>`; if another root holds that key, it re-points the reporting connection and marks its own old root `superseded` (no automatic subtree merge). Compile carries `canonicalKey` through in `integration.definition`; no semantic check beyond the schema. Settles F21. | C (papi root dedupe), F (kubernetes discover and check-permissions report it) |
+| V2-3 | Canonical root key. `types.yaml`: a root type may declare `canonicalKey: <camelName>` (Kubernetes: `kubeSystemUid`); on a non-root type it is a schema error. `common.schema.json#/$defs/rootIdentity` is `{canonicalKey: {name, value}}`; `rw.discovery.summary.v1` and `rw.access.v1` each gain an optional top-level `root` of that shape. papi re-keys the root to `<name>=<value>`; if another root holds that key, it re-points the reporting connection and marks its own old root `superseded` (no automatic subtree merge). Compile carries `canonicalKey` through in `connector.definition`; no semantic check beyond the schema. Settles F21. | C (papi root dedupe), F (kubernetes discover and check-permissions report it) |
 | V3-1 | A skill's `skills/<skill>/tests/**` is dev-only and never packaged, like the root `tests/`, `runwhen.lock` and `.runwhen/`: `rwtask compile` and `rwtask pull` drop it (silently; not in the archive nor `skills[].files`; it stays an allowed authoring path), `rwtask test` reads fixtures from the plugin directory, and `rwtask validate` warns `W_SCRIPT_READS_TESTS` when a script or `lib/` file mentions a `tests/` path. archive.md section 2 and 3a say so. The registry must apply the same exclusion when it builds or re-normalises an archive, or the sha256 differs between builders. | D (registry ingest, upload re-normalisation), F (runwhen-plugins skill authors) |
 
 ## Changes in contracts-v4
@@ -606,7 +606,7 @@ Additive: no field was removed and every document that validated under
 
 | # | Change | Affects |
 |---|---|---|
-| V5-1 | `materialize.nonSecret`. The executor redacts every materialized env value from task output, substring-matching any value of 8 or more characters, so non-secret variables destroyed the output they appear in (`PGDATABASE=postgres` turned every "postgres" into `***REDACTED***`; `AWS_REGION` and `AZURE_SUBSCRIPTION_ID` were mangled out of ARNs and canonical keys). `integration.schema.json` `credentialTypes.*.materialize` gains an optional `nonSecret`: an array of `envVarName` (`minItems` 1, `uniqueItems`), allowed only when `env` is the array form (`dependentSchemas`: requires `env`, `env` an array, no `file`), each name in the `env` list (`E_NON_SECRET_UNKNOWN`, a `rwtask validate` error: the schema cannot cross-reference). `auth-plan.schema.json` `materialize` (file XOR env until now, `maxProperties` 1) allows `env` with `nonSecret`: file alone, env alone or env with nonSecret, never file with nonSecret. papi copies the credential type's `materialize`, `nonSecret` included, into the plan. The executor (`rwtask serve`) leaves out of its redaction the `env` values whose name the credential type's plan lists, for a native plan (`materialized[].env`, the plan read from the lease `credentials[].authPlan`) and a script plan (`RW_AUTH_OUT_ENV` pairs). Files are always secret, and a value marked non-secret that is also a secret elsewhere in the lease stays redacted. A document without the field behaves as before. | B/C (papi copies `materialize` including `nonSecret` into plans; the runner passes the plan through and, for the native result it materializes, scrubs only the secret names), F (postgres, aws and azure mark their non-secret names) |
+| V5-1 | `materialize.nonSecret`. The executor redacts every materialized env value from task output, substring-matching any value of 8 or more characters, so non-secret variables destroyed the output they appear in (`PGDATABASE=postgres` turned every "postgres" into `***REDACTED***`; `AWS_REGION` and `AZURE_SUBSCRIPTION_ID` were mangled out of ARNs and canonical keys). `connector.schema.json` `credentialTypes.*.materialize` gains an optional `nonSecret`: an array of `envVarName` (`minItems` 1, `uniqueItems`), allowed only when `env` is the array form (`dependentSchemas`: requires `env`, `env` an array, no `file`), each name in the `env` list (`E_NON_SECRET_UNKNOWN`, a `rwtask validate` error: the schema cannot cross-reference). `auth-plan.schema.json` `materialize` (file XOR env until now, `maxProperties` 1) allows `env` with `nonSecret`: file alone, env alone or env with nonSecret, never file with nonSecret. papi copies the credential type's `materialize`, `nonSecret` included, into the plan. The executor (`rwtask serve`) leaves out of its redaction the `env` values whose name the credential type's plan lists, for a native plan (`materialized[].env`, the plan read from the lease `credentials[].authPlan`) and a script plan (`RW_AUTH_OUT_ENV` pairs). Files are always secret, and a value marked non-secret that is also a secret elsewhere in the lease stays redacted. A document without the field behaves as before. | B/C (papi copies `materialize` including `nonSecret` into plans; the runner passes the plan through and, for the native result it materializes, scrubs only the secret names), F (postgres, aws and azure mark their non-secret names) |
 
 ## Changes in contracts-v6
 
@@ -649,11 +649,11 @@ inputs/outputs pass, a declared mismatch is an error:
 `E_EVENT_TASK_UNKNOWN` (a source task is not in the folder's tasks.yaml), `E_EVENT_CONTRACT`
 (a task breaks its source's contract), `E_EVENT_SCHEMA_MISSING` (`payloadSchema` is not a file of
 the folder); `E_EVENT` also when `connector` is not one of the plugin's `connectors/<n>/` folders
-(or, with none, the legacy integration's `platform`) or the event name is taken by another
+(or, with none, the legacy connector's `platform`) or the event name is taken by another
 `events/<n>/` or a trigger. In an agent template, a `match` key on one of the plugin's own
 `events/<n>/` events must be a declared `matchFields` name (`E_AGENT_TEMPLATE_TRIGGER`).
 `runwhen_capability.events` holds `EventSpec`, `load_event_dir`, `check_event_tasks`,
-`EventSpec.from_legacy` (an `integration.yaml` trigger block as an event; the trigger an `updates`
+`EventSpec.from_legacy` (an `connector.yaml` trigger block as an event; the trigger an `updates`
 names gets `followUps`) and `envelope(spec, ...)`, which builds the D144 envelope with `match`
 read from the `matchFields` paths of the payload. Agent `subscriptions.yaml` items take `event:`
 (primary) or `trigger:` (alias): exactly one of them. Additive: every document that validated
@@ -670,7 +670,7 @@ now `chat`, `deep` is now `reasoning`.
 
 ## Agent triggers, events and templates (agent-package)
 
-> **Legacy for one release.** `integration.yaml` `triggers` are superseded by `events/<n>/event.yaml`
+> **Legacy for one release.** `connector.yaml` `triggers` are superseded by `events/<n>/event.yaml`
 > (section above); both validate in this release, and `EventSpec.from_legacy` converts one to the other.
 
 Trigger additions preserve existing trigger documents. Chat subscriptions use the current
@@ -679,8 +679,8 @@ two trigger rules a 0.7.0 trigger can fail (a webhook trigger without `refetch`,
 `fieldPaths`; a poll task without a `rw.events.v1` output). Implements agent-package
 INTERFACE 1, 3 and 5 (D143, D144, D147, D149).
 
-- **Trigger declaration** (`integration.schema.json`): a trigger may add `subject: {type}`,
-  `updates: <trigger>` (another trigger of the same integration whose events are later updates
+- **Trigger declaration** (`connector.schema.json`): a trigger may add `subject: {type}`,
+  `updates: <trigger>` (another trigger of the same connector whose events are later updates
   for the same subjects), `parse: <skill>/<task>`, `fieldPaths` and `payloadSchema`.
   `fieldPaths` is `{subjectKey (required), externalId, title, state, kind, version, match: {<name>: <path>}}`;
   each value is a dotted body path or `{{inputs.<name>}}` naming an auth-method input.
@@ -688,13 +688,13 @@ INTERFACE 1, 3 and 5 (D143, D144, D147, D149).
   `refetch`, `parse` or `fieldPaths` (`E_TRIGGER`). `rwtask validate` also requires a poll or
   parse task to declare an output of kind `rw.events.v1` (`E_TRIGGER`); a refetch task, or a poll
   whose `events` output is a plain `schema:`, only warns (`W_TRIGGER_EVENTS_OUTPUT`).
-  `payloadSchema` is a JSON file under `integration/` (`E_TRIGGER_SCHEMA_MISSING`).
+  `payloadSchema` is a JSON file under `connector/` (`E_TRIGGER_SCHEMA_MISSING`).
 - **Output kinds**: `rw.events.v1` (array of at most 500 envelopes `{subject, kind, self, version,
   match, payload}`), `rw.filter.v1` (`{decision: accept|skip, reason?, context?}`; `reason` is required
   to skip) and `rw.objects.v1` (array of at most 100 `{kind, id, url?, title?, action, state?}`) and
   `rw.cases.v1` (D150: `{cases: array of at most 1000 {subject: {title, external_id?}, message, context?, reference?, tags?}}`, eval cases from an eval-source task).
 - **Write tasks**: `creates: [<kind>]` (only with `readOnly: false`, `E_TASK_CREATES_READONLY`) and
-  `actsOn: [<kind>]`, where a kind is `<integration>/<type>`. A task with `creates` should declare an
+  `actsOn: [<kind>]`, where a kind is `<connector>/<type>`. A task with `creates` should declare an
   output `objects` of kind `rw.objects.v1` (`W_TASK_CREATES_OBJECTS`). The compiled task carries both.
 - **Agent files** (`agent-frontmatter`, `agent-subscriptions`, `workspace-trigger` schemas): the
   workspace's `.runwhen/agents/<name>/` and `.runwhen/triggers/<name>.yaml`.
@@ -705,7 +705,7 @@ INTERFACE 1, 3 and 5 (D143, D144, D147, D149).
   `trigger:` to be `{{params.<connection param>}}/<type>` of a trigger of the plugin, every
   `{{params.x}}` to be declared, and the plugin's own tasks in `writes_without_approval`, `filter`,
   `values_from` and `approvals` to exist (`E_AGENT_TEMPLATE`, `_PARAM`, `_TRIGGER`, `_REF`).
-- **Builtin `webhook` integration** (`contracts/builtin/webhook/`): credential type `webhook/secret`
+- **Builtin `webhook` connector** (`contracts/builtin/webhook/`): credential type `webhook/secret`
   (platform-generated), inputs `subjectKeyPath` (required) and the optional `*Path` ones, and one
   `webhook` trigger (hmac-sha256, `X-RW-Signature`) whose `fieldPaths` come from those inputs.
 

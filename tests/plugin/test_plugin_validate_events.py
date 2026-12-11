@@ -14,7 +14,7 @@ from runwhen_capability.plugin import compile_entries, load_entries, tree, valid
 BASE = "events/incident-assigned/"
 
 
-# kube_entries() is the `kubernetes` integration: its events name that connector.
+# kube_entries() is the `kubernetes` connector: its events name that connector.
 KUBE_ASSIGNED = ASSIGNED.replace("connector: servicenow", "connector: kubernetes")
 
 
@@ -76,18 +76,19 @@ def test_event_files_outside_the_layout_are_refused():
 
 
 def test_legacy_triggers_still_validate_beside_events():
-    assert "triggers:" not in data_of(kube_entries(), "integration/integration.yaml")
+    assert "triggers:" not in data_of(kube_entries(), "connector/connector.yaml")
     assert codes(with_event()) == []
 
 
-def test_events_beside_integration_keep_the_v1_layout():
-    # no v2 deprecation warnings (root type, runwhen.role) for a legacy integration with events
+def test_events_beside_connector_keep_the_v1_layout():
+    # no v2 deprecation warnings (root type, runwhen.role) for a legacy connector with events
     assert load_entries(with_event()).layout == "v1"
     assert [d.code for d in validate_entries(with_event())] == []
 
 
-def test_connector_must_be_the_integration_platform():
-    assert codes(with_event(event=ASSIGNED)) == ["E_EVENT"]
+def test_connector_must_be_the_connector_platform():
+    # The general binding check and event contract each diagnose this invalid reference.
+    assert codes(with_event(event=ASSIGNED)) == ["E_UNKNOWN_CONNECTOR", "E_EVENT"]
 
 
 def test_connector_must_be_a_connectors_folder_when_there_are_any(monkeypatch):
@@ -102,8 +103,8 @@ def test_connector_must_be_a_connectors_folder_when_there_are_any(monkeypatch):
     assert "E_EVENT" in codes(entries)
 
 
-def test_connector_is_not_checked_without_connectors_or_integration():
-    entries = drop(with_event(event=ASSIGNED), "integration/integration.yaml")
+def test_connector_is_not_checked_without_connectors_or_connector():
+    entries = drop(with_event(event=ASSIGNED), "connector/connector.yaml")
     assert "E_EVENT" not in codes(entries)
 
 
@@ -151,7 +152,7 @@ def test_a_broken_event_tasks_yaml_is_reported_once():
     assert codes(with_event(tasks="tasks: [\n")) == ["E_YAML"]
 
 
-def test_events_beside_a_legacy_integration_compile_into_the_events_block():
+def test_events_beside_a_legacy_connector_compile_into_the_events_block():
     doc = compile_entries(with_event())
     block = doc["events"]["incident-assigned"]
     assert block["event"]["connector"] == "kubernetes"

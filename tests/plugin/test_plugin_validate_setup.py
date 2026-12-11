@@ -9,7 +9,7 @@ from _plugin_fixtures import EXAMPLES, edit, kube_entries, put, with_event_tasks
 from runwhen_capability.contracts import load_yaml
 from runwhen_capability.plugin import validate_entries
 
-INTEGRATION = "integration/integration.yaml"
+CONNECTOR = "connector/connector.yaml"
 POLL_TASK, REFETCH_TASK = "k8s-base/poll", "k8s-base/refetch"
 
 
@@ -35,16 +35,16 @@ def with_method(name: str, method: dict):
     """kube-mini plus an auth method `name`; a script it names is added as a file."""
     entries = kube_entries()
     if "script" in method:
-        entries = put(entries, f"integration/{method['script']}", "x")
+        entries = put(entries, f"connector/{method['script']}", "x")
     return edit(
-        entries, INTEGRATION, "permissions:", indent(dump({name: method}), 2) + "permissions:"
+        entries, CONNECTOR, "permissions:", indent(dump({name: method}), 2) + "permissions:"
     )
 
 
 def with_triggers(triggers: dict, entries=None):
     return edit(
         with_event_tasks(entries or kube_entries()),
-        INTEGRATION,
+        CONNECTOR,
         "permissions:",
         dump({"triggers": triggers}) + "permissions:",
     )
@@ -91,7 +91,7 @@ def secret(id="s", **over) -> dict:
 
 def test_the_linear_api_key_method_and_issue_changed_trigger_validate():
     """DESIGN 2.7; poll and refetch name tasks of this plugin, so they are kube-mini's."""
-    doc = load_yaml((EXAMPLES / "integration" / "synthetic-linear-setup.yaml").read_text())
+    doc = load_yaml((EXAMPLES / "connector" / "synthetic-linear-setup.yaml").read_text())
     api_key = doc["authMethods"]["api-key"]
     api_key["produces"] = "kubernetes/kubeconfig"
     triggers = doc["triggers"]
@@ -102,7 +102,7 @@ def test_the_linear_api_key_method_and_issue_changed_trigger_validate():
 
 
 def test_the_gke_method_with_a_when_on_the_secret_step_validates():
-    doc = load_yaml((EXAMPLES / "integration" / "synthetic-gke-setup.yaml").read_text())
+    doc = load_yaml((EXAMPLES / "connector" / "synthetic-gke-setup.yaml").read_text())
     assert errors(with_method("gke", doc["authMethods"]["gke"])) == []
 
 

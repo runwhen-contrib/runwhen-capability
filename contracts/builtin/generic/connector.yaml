@@ -1,7 +1,7 @@
-# The generic integration (D44, D55): the escape hatch for platforms without one.
+# The generic connector (D44, D55): the escape hatch for platforms without one.
 # Built into the platform, not shipped by any plugin; connections that use it pin
 # `generic@1.0.0` and are scoped by a resource selector instead of a root.
-apiVersion: runwhen.com/integration/v1
+apiVersion: runwhen.com/connector/v1
 platform: generic
 title: Generic
 description: Named environment variables, a bearer token or basic auth from a secret reference.

@@ -42,7 +42,7 @@
       "executable": false
     },
     {
-      "path": "integration/integration.yaml",
+      "path": "connector/connector.yaml",
       "dataBase64": "bmFtZTogZGVtbwo=",
       "executable": false
     },
@@ -52,6 +52,6 @@
       "executable": false
     }
   ],
-  "sha256": "sha256:7282e146511fc8907ff2d0ff7b39e13f9d9f07cce11a798da9190e2ee9f0cae0",
+  "sha256": "sha256:a4f229a3f217676e592f87bbc84f0e1e121fab2446e61fc047f1dd64fe6a7ebd",
   "size": 20480
 }

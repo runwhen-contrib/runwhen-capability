@@ -6,7 +6,7 @@ plugin:
   name: workspace
   version: 1.0.0
   description: Workspace skill nightly-export-check
-integration: null
+connectors: {}
 skills:
   - name: nightly-export-check
     frontmatter:
