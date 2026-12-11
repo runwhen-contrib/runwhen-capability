@@ -325,3 +325,12 @@ def test_compile_with_validates_then_writes(ops_dir, tmp_path, capsys):
     assert "E_PERMISSION_SCHEMA" in capsys.readouterr().out
     assert not (out / "2").exists()
     assert load_dir(KUBE_MINI)  # the fixture is untouched
+
+
+def test_dependency_retains_compiled_events():
+    from test_plugin_validate_events import with_event
+
+    from runwhen_capability.plugin.deps import from_compiled
+
+    doc = compile_entries(with_event())
+    assert from_compiled(doc).events == doc["events"]

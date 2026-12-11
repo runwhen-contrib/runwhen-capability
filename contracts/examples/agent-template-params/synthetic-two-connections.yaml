@@ -1,4 +1,4 @@
-# expect: /params Too many items match
+# source: synthetic cross-plugin connection slots
 params:
   - { name: first, title: First, type: connection }
   - { name: second, title: Second, type: connection }

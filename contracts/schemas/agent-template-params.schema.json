@@ -124,8 +124,7 @@
           "type"
         ]
       },
-      "minContains": 0,
-      "maxContains": 1
+      "minContains": 0
     },
     "approvals": {
       "type": "array",
