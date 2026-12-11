@@ -76,17 +76,19 @@ V2_FILES = {
         {"discovery.yaml", "tasks.yaml", "types.yaml", "attributes.yaml", "relationships.yaml"}
     ),
     "events": frozenset({"event.yaml", "tasks.yaml"}),
+    "conversations": frozenset({"conversation.yaml", "tasks.yaml"}),
 }
 V2_DIRS = {
     "connectors": frozenset({"scripts", "lib", "auth", "schemas", "tests"}),
     "discovery": frozenset({"scripts", "lib", "schemas", "tests"}),
     "events": frozenset({"scripts", "lib", "schemas", "tests"}),
+    "conversations": frozenset({"scripts", "lib", "schemas", "tests"}),
 }
 TEMPLATE_AGENTS = "templates/agents"
 _CONNECTOR_DIRS = frozenset({"schemas", "auth"})
 # agents/<name>/: a plugin's agent template (D149). The name is checked by the validator.
 AGENT_FILES = ("agent.md", "subscriptions.yaml", "params.yaml")
-_SKILL_DIR_REL = re.compile(r"(skills|connectors|discovery|events)/[^/]+/")
+_SKILL_DIR_REL = re.compile(r"(skills|connectors|discovery|events|conversations)/[^/]+/")
 
 
 @dataclass(frozen=True)
@@ -233,7 +235,15 @@ def _load_markdown(path: str, data: bytes, diags: list[Diagnostic]) -> tuple[dic
 def _is_excluded(parts: list[str]) -> bool:
     """A path that is authoring state, not plugin content (archive.md section 2): anything
     under the root `tests/` or `.runwhen/`, or under a skill's `tests/` (recorded fixtures,
-    read by `rwtask test` from the plugin directory and never packaged)."""
+    read by `rwtask test` from the plugin directory and never packaged). Conversation
+    round-trip recordings are contract proofs and remain packaged for validation."""
+    if (
+        len(parts) == 5
+        and parts[0] == "conversations"
+        and parts[2:4] == ["tests", "roundtrip"]
+        and parts[4].endswith(".yaml")
+    ):
+        return False
     if parts[0] in ("tests", ".runwhen") and len(parts) > 1:
         return True
     return len(parts) > 3 and parts[0] in ("skills", *V2_FILES) and parts[2] == "tests"
@@ -261,15 +271,6 @@ def load_entries(entries: Iterable[TreeEntry]) -> PluginTree:
         parts = path.split("/")
         if _is_excluded(parts) or path == LOCK_FILE:
             continue  # excluded from the archive (archive.md section 2)
-        if parts[0] == "conversations":
-            diags.append(
-                _diag(
-                    "E_RESERVED_KIND",
-                    path,
-                    "conversations/ is reserved; its schema is not implemented yet",
-                )
-            )
-            continue
         if not layout_allows(path):
             diags.append(
                 _diag(
@@ -403,7 +404,11 @@ def _read_dir(root: Path) -> tuple[list[TreeEntry], list[Diagnostic]]:
             child_rel = f"{rel}{child.name}"
             if not rel and (child.name.startswith(".") or child.name == LOCK_FILE):
                 continue
-            if child.name == "tests" and (not rel or _SKILL_DIR_REL.fullmatch(rel)):
+            if (
+                child.name == "tests"
+                and (not rel or _SKILL_DIR_REL.fullmatch(rel))
+                and not rel.startswith("conversations/")
+            ):
                 continue
             mode = child.stat(follow_symlinks=False).st_mode
             if stat.S_ISLNK(mode):

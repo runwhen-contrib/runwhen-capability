@@ -126,7 +126,8 @@
                   "discovery",
                   "cli",
                   "permission-check",
-                  "health"
+                  "health",
+                  "conversation"
                 ]
               },
               {
@@ -136,7 +137,8 @@
                     "discovery",
                     "cli",
                     "permission-check",
-                    "health"
+                    "health",
+                    "conversation"
                   ]
                 },
                 "minItems": 1,
@@ -558,6 +560,55 @@
         ],
         "additionalProperties": false
       }
+    },
+    "conversations": {
+      "type": "object",
+      "propertyNames": {
+        "$ref": "https://schemas.runwhen.com/common/v1.json#/$defs/slug"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "conversation": {
+            "$ref": "https://schemas.runwhen.com/conversation/v1.json"
+          },
+          "replyable": {
+            "type": "boolean"
+          },
+          "postOnlyReason": {
+            "type": "string",
+            "minLength": 1
+          },
+          "taskRefs": {
+            "type": "object",
+            "properties": {
+              "open": {
+                "type": "string",
+                "minLength": 1
+              },
+              "post": {
+                "type": "string",
+                "minLength": 1
+              },
+              "update": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "open",
+              "post"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "conversation",
+          "replyable",
+          "taskRefs"
+        ],
+        "additionalProperties": false
+      }
     }
   },
   "required": [
@@ -608,7 +659,8 @@
                 "discovery",
                 "cli",
                 "permission-check",
-                "health"
+                "health",
+                "conversation"
               ]
             },
             {
@@ -618,7 +670,8 @@
                   "discovery",
                   "cli",
                   "permission-check",
-                  "health"
+                  "health",
+                  "conversation"
                 ]
               },
               "minItems": 1,
