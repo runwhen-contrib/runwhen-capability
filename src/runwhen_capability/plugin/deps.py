@@ -49,6 +49,7 @@ class CompiledDependency:
     connector: dict | None
     permission_schema: dict | None
     connectors: dict[str, dict] = field(default_factory=dict)
+    events: dict[str, dict] = field(default_factory=dict)
 
     def for_connector(self, name: str) -> CompiledDependency:
         """The typed validation view of one connector shipped by this dependency."""
@@ -88,6 +89,7 @@ def from_compiled(doc: dict) -> CompiledDependency:
         connector=connector["definition"] if connector else None,
         permission_schema=connector.get("permissionSchema") if connector else None,
         connectors=connectors,
+        events=doc.get("events") or {},
     )
 
 

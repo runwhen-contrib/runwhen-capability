@@ -373,15 +373,13 @@ def test_params_yaml_breaks_its_schema():
     assert d.path == "/approvals/0/policy"
 
 
-def test_params_yaml_allows_at_most_one_connection_param():
+def test_params_yaml_allows_multiple_connection_params():
     params = PARAMS.replace(
         "{ name: namespace, title: Namespace, type: string, "
         "values_from: k8s-base/poll, default: x }",
         "{ name: namespace, title: Namespace, type: connection }",
     )
-    d = only(with_agent(files=template_files(params=params)), "E_SCHEMA")
-    assert d.file == "agents/pods/params.yaml"
-    assert d.path == "/params"
+    assert errors(with_agent(files=template_files(params=params))) == []
 
 
 def test_connectionless_chat_template_compiles_with_starter_cards():
@@ -651,3 +649,266 @@ def test_agent_template_compiles_explicit_event_update_coalescing():
         load_yaml(doc["agents"]["pods"]["files"]["subscriptions.yaml"])[0]["coalesceUpdates"]
         is True
     )
+
+
+def dependency_agent(*, requires="^0.1", connector="kubernetes", event="incident.assigned"):
+    plugin = {
+        "apiVersion": "runwhen.com/plugin/v1",
+        "name": "estate",
+        "version": "0.1.0",
+        "description": "Estate agent templates.",
+        "license": "Apache-2.0",
+    }
+    if requires is not None:
+        plugin["requires"] = {"kubernetes": requires}
+    entries = [TreeEntry("plugin.yaml", dump(plugin).encode())]
+    return with_agent(
+        entries=entries,
+        files=template_files(
+            agent=(
+                "---\ntitle: Estate on call\nconnections: [{{params.source}}]\n---\nInvestigate.\n"
+            ),
+            params=dump(
+                {
+                    "params": [
+                        {
+                            "name": "source",
+                            "title": "Source",
+                            "type": "connection",
+                            "plugin": connector,
+                        }
+                    ]
+                }
+            ),
+            subscriptions=dump(
+                [{"event": "{{params.source}}/" + event, "match": {"assignment_group": "DB-Ops"}}]
+            ),
+        ),
+    )
+
+
+def event_dependency():
+    from test_plugin_validate_events import with_event
+
+    from runwhen_capability.plugin.deps import from_compiled
+
+    return from_compiled(compile_entries(with_event()))
+
+
+def test_agent_template_can_use_an_event_from_a_required_plugin():
+    assert (
+        validate_entries(dependency_agent(), dependencies={"kubernetes": event_dependency()}) == []
+    )
+
+
+def test_agent_template_cannot_use_an_event_from_an_unrequired_plugin():
+    found = validate_entries(
+        dependency_agent(requires=None), dependencies={"kubernetes": event_dependency()}
+    )
+    hits = [d for d in found if d.code == "E_AGENT_TEMPLATE_TRIGGER"]
+    assert len(hits) == 1
+    assert "estate" in hits[0].message
+
+
+def test_agent_template_requires_the_dependency_event_definition_to_be_loaded():
+    found = validate_entries(dependency_agent())
+    hits = [d for d in found if d.code == "E_AGENT_TEMPLATE_TRIGGER"]
+    assert len(hits) == 1
+    assert "kubernetes" in hits[0].message
+
+
+def test_agent_template_dependency_event_must_match_the_slot_connector():
+    found = validate_entries(
+        dependency_agent(connector="servicenow"), dependencies={"kubernetes": event_dependency()}
+    )
+    hits = [d for d in found if d.code == "E_AGENT_TEMPLATE_TRIGGER"]
+    assert len(hits) == 1
+    assert "servicenow" in hits[0].message and "kubernetes" in hits[0].message
+
+
+def test_agent_template_dependency_event_must_satisfy_the_required_range():
+    found = validate_entries(
+        dependency_agent(requires="^0.2"), dependencies={"kubernetes": event_dependency()}
+    )
+    assert "E_REQUIRES_RANGE" in {d.code for d in found}
+    assert "E_AGENT_TEMPLATE_TRIGGER" in {d.code for d in found}
+
+
+def test_agent_template_dependency_event_match_fields_are_checked():
+    entries = dependency_agent()
+    entries = edit(entries, "agents/pods/subscriptions.yaml", "assignment_group:", "queue:")
+    found = validate_entries(entries, dependencies={"kubernetes": event_dependency()})
+    hits = [d for d in found if d.code == "E_AGENT_TEMPLATE_TRIGGER"]
+    assert len(hits) == 1
+    assert hits[0].path == "/0/match/queue"
+
+
+def test_agent_template_unknown_dependency_event_names_the_searched_plugin():
+    found = validate_entries(
+        dependency_agent(event="incident.gone"), dependencies={"kubernetes": event_dependency()}
+    )
+    hits = [d for d in found if d.code == "E_AGENT_TEMPLATE_TRIGGER"]
+    assert len(hits) == 1
+    assert "kubernetes" in hits[0].message and "incident.gone" in hits[0].message
+
+
+def test_two_connection_slots_keep_their_own_event_connector():
+    entries = dependency_agent()
+    entries = put(
+        entries,
+        "agents/pods/params.yaml",
+        dump(
+            {
+                "params": [
+                    {
+                        "name": "source",
+                        "title": "Kubernetes",
+                        "type": "connection",
+                        "plugin": "kubernetes",
+                    },
+                    {
+                        "name": "other",
+                        "title": "ServiceNow",
+                        "type": "connection",
+                        "plugin": "servicenow",
+                    },
+                ]
+            }
+        ),
+    )
+    entries = put(
+        entries,
+        "agents/pods/subscriptions.yaml",
+        dump(
+            [
+                {"event": "{{params.source}}/incident.assigned"},
+                {"event": "{{params.other}}/incident.assigned"},
+            ]
+        ),
+    )
+    found = validate_entries(entries, dependencies={"kubernetes": event_dependency()})
+    hits = [d for d in found if d.code == "E_AGENT_TEMPLATE_TRIGGER"]
+    assert len(hits) == 1
+    assert hits[0].path == "/1/event"
+
+
+def test_two_connection_slots_accept_events_from_their_own_required_connectors():
+    from runwhen_capability.plugin.deps import from_compiled
+
+    entries = dependency_agent()
+    plugin = load_yaml(data_of(entries, "plugin.yaml"))
+    plugin["requires"]["servicenow"] = "^0.1"
+    entries = put(entries, "plugin.yaml", dump(plugin))
+    entries = put(
+        entries,
+        "agents/pods/params.yaml",
+        dump(
+            {
+                "params": [
+                    {
+                        "name": "source",
+                        "title": "Kubernetes",
+                        "type": "connection",
+                        "plugin": "kubernetes",
+                    },
+                    {
+                        "name": "other",
+                        "title": "ServiceNow",
+                        "type": "connection",
+                        "plugin": "servicenow",
+                    },
+                ]
+            }
+        ),
+    )
+    entries = put(
+        entries,
+        "agents/pods/subscriptions.yaml",
+        dump(
+            [
+                {"event": "{{params.source}}/incident.assigned"},
+                {"event": "{{params.other}}/incident.assigned"},
+            ]
+        ),
+    )
+    dependency = event_dependency()
+    # A second real compiled fixture defines the same event name for another connector.
+    from test_plugin_validate_events import with_event
+
+    second = compile_entries(
+        [
+            TreeEntry(
+                entry.path, entry.data.replace(b"kubernetes", b"servicenow"), entry.executable
+            )
+            for entry in with_event()
+        ]
+    )
+    assert (
+        validate_entries(
+            entries,
+            dependencies={
+                "kubernetes": dependency,
+                "servicenow": from_compiled(second),
+            },
+        )
+        == []
+    )
+
+
+def test_agent_template_uses_the_connector_exported_by_a_differently_named_required_plugin():
+    from dataclasses import replace
+
+    entries = edit(dependency_agent(), "plugin.yaml", "kubernetes: ^0.1", "monitoring-suite: ^0.1")
+    dependency = replace(event_dependency(), name="monitoring-suite")
+    assert validate_entries(entries, dependencies={"monitoring-suite": dependency}) == []
+
+
+def test_an_own_plugin_event_requires_a_slot_of_its_connector():
+    from test_plugin_validate_events import template
+
+    entries = edit(
+        template("event", "incident.assigned"),
+        "agents/inc/params.yaml",
+        "type: connection",
+        "type: connection, plugin: servicenow",
+    )
+    found = [d for d in validate_entries(entries) if d.code == "E_AGENT_TEMPLATE_TRIGGER"]
+    assert len(found) == 1
+    assert "servicenow" in found[0].message and "kubernetes" in found[0].message
+
+
+def test_long_connection_slot_names_keep_a_bounded_validation_placeholder():
+    name = "s" * 64
+    entries = dependency_agent()
+    for filename in ("params.yaml", "agent.md", "subscriptions.yaml"):
+        path = "agents/pods/" + filename
+        entries = put(entries, path, data_of(entries, path).replace("source", name))
+    assert validate_entries(entries, dependencies={"kubernetes": event_dependency()}) == []
+
+
+@pytest.mark.parametrize("literal", ["connection-placeholder-source", "connection-placeholder-0-0"])
+def test_a_literal_validation_placeholder_does_not_reference_a_connection_slot(literal):
+    entries = edit(
+        dependency_agent(), "agents/pods/subscriptions.yaml", "{{params.source}}", literal
+    )
+    found = validate_entries(entries, dependencies={"kubernetes": event_dependency()})
+    assert [d.code for d in found if d.severity == "error"] == ["E_AGENT_TEMPLATE_TRIGGER"]
+
+
+def test_a_dependency_mapping_cannot_alias_an_unrequired_plugin_owner():
+    from dataclasses import replace
+
+    dependency = replace(event_dependency(), name="unrequired")
+    found = validate_entries(dependency_agent(), dependencies={"kubernetes": dependency})
+    assert "E_AGENT_TEMPLATE_TRIGGER" in {d.code for d in found}
+
+
+@pytest.mark.parametrize("escape", [r"\x30", r"\u0030", r"\U00000030"])
+def test_an_escaped_literal_placeholder_does_not_reference_a_connection_slot(escape):
+    entries = put(
+        dependency_agent(),
+        "agents/pods/subscriptions.yaml",
+        '- event: "connection-placeholder-' + escape + '-0/incident.assigned"\n',
+    )
+    found = validate_entries(entries, dependencies={"kubernetes": event_dependency()})
+    assert [d.code for d in found if d.severity == "error"] == ["E_AGENT_TEMPLATE_TRIGGER"]

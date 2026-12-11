@@ -67,3 +67,11 @@ def test_current_agent_fields_work_together_with_starter_cards():
         "starters": [{"title": "Investigate", "hint": "Check workspace evidence"}],
     }
     assert validate("agent-frontmatter", front) == []
+
+
+def test_templates_allow_multiple_typed_connection_slots():
+    params = [
+        {"name": name, "title": name, "type": "connection", "plugin": name}
+        for name in ("servicenow", "dynatrace")
+    ]
+    assert validate("agent-template-params", {"params": params}) == []
