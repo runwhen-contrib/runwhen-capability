@@ -1,0 +1,56 @@
+# Conversation contracts (RB8 / CN9)
+
+A plugin or workspace may declare flat `conversations/<slug>/` folders beside
+`events/`, `connectors/` and `skills/`. Each contains `conversation.yaml`,
+`tasks.yaml`, `scripts/`, optional `lib/` and `schemas/`, and the required
+`tests/roundtrip/*.yaml` recordings. The contract schema is
+`schemas/conversation.schema.json` (`runwhen.com/conversation/v1`).
+
+`connector`, `subject`, `key`, `open`, `post` and `effects` are required; `update`
+and `replies: {event: <event name>}` are optional. Task bindings name tasks in the
+folder's `runwhen.com/tasks/v1` document. A binding may describe its target inputs
+with `inputs: {channel: string}`. Effects describe the unapproved posting path
+an administrator enables. All compiled tasks in the folder have
+`role: conversation`, including tasks not directly bound to an operation.
+
+Keys contain literal text and `{{field}}` placeholders, with optional spaces
+inside the braces and dotted paths into nested objects. Expressions and filters
+are refused. Fields must be nonempty strings or numbers; no case folding or
+vendor-specific transformation occurs.
+
+## Recorded round trips
+
+Every conversation must include at least one direct `tests/roundtrip/*.yaml`:
+
+```yaml
+open:
+  outputs: {team: T1, channel: C1, root_ts: '123.456'}
+reply:
+  payload: {team: T1, channel: C1, root_ts: '123.456'}
+```
+
+These are recorded task output fields and normalized reply payloads, not task
+invocations. The SDK never executes a script or contacts a vendor for this check.
+It renders the conversation's key template against both mappings and requires
+exactly equal keys. Every fixture must pass; missing fields, invalid fixtures,
+missing recordings and unequal keys prevent validation and compilation.
+Post-only conversations also require recordings proving their key contract.
+
+Unlike ordinary authoring tests, these small recordings remain in the loaded
+plugin and archive so the same gate runs when an archive is loaded. Other tests
+under a conversation folder remain excluded. Recordings must contain sanitized,
+nonsecret values.
+
+## Compiled document
+
+The optional `conversations` map is keyed by folder slug. Each value contains
+`conversation` (the authored mapping), `replyable` (a derived boolean), and
+`postOnlyReason` when replies cannot be routed. `taskRefs` maps `open`, `post`
+and optional `update` to fully qualified task refs. Task refs use
+`<plugin>:conversation-<slug>/<task>` with `dir: conversations/<slug>`.
+
+Replyability requires a matching event name with the same connector and subject,
+a payload schema declaring every key field, and open task outputs declaring every
+key field. Missing or incompatible event contracts downgrade to post-only; they
+do not bypass the required round-trip gate. An absent `replies` declaration also
+compiles as post-only. Workspace revisions use exactly the same validation.

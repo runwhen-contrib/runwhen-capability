@@ -43,6 +43,12 @@ bytes for the same version is rejected with `E_VERSION_CONFLICT`; the first arch
   any path that after normalisation is absolute, contains `..`, `\`, a NUL or a control character,
   is not valid UTF-8 NFC, exceeds 255 bytes, or collides case-insensitively with another path.
 
+Conversation contracts (RB8/CN9) additionally allow flat `conversations/<slug>/`
+with `conversation.yaml`, `tasks.yaml`, `scripts/`, `lib/`, `schemas/` and
+`tests/roundtrip/*.yaml`. Those recorded proofs are included in the archive so
+loading can repeat the required key equality check. Other conversation tests
+remain excluded. See [conversations.md](conversations.md).
+
 ## 3. Bytes: how the tar is written
 
 1. **Entries:** one regular-file entry (`typeflag '0'`) per file. **No directory entries**

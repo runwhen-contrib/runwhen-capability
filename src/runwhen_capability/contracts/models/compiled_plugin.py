@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, RootModel, constr
 
 from . import agent_template_params, common, skill_frontmatter
 from . import connector as connector_1
+from . import conversation as conversation_1
 
 
 class Compiler(BaseModel):
@@ -25,6 +26,7 @@ class Role(Enum):
     cli = "cli"
     permission_check = "permission-check"
     health = "health"
+    conversation = "conversation"
 
 
 class Role1Enum(Enum):
@@ -32,6 +34,7 @@ class Role1Enum(Enum):
     cli = "cli"
     permission_check = "permission-check"
     health = "health"
+    conversation = "conversation"
 
 
 class Role1(RootModel[list[Role1Enum]]):
@@ -188,11 +191,21 @@ class Files(BaseModel):
     params_yaml: str = Field(..., alias="params.yaml")
 
 
+class TaskRefs(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    open: str = Field(..., min_length=1)
+    post: str = Field(..., min_length=1)
+    update: str | None = Field(None, min_length=1)
+
+
 class Role2(Enum):
     discovery = "discovery"
     cli = "cli"
     permission_check = "permission-check"
     health = "health"
+    conversation = "conversation"
 
 
 class Role3Enum(Enum):
@@ -200,6 +213,7 @@ class Role3Enum(Enum):
     cli = "cli"
     permission_check = "permission-check"
     health = "health"
+    conversation = "conversation"
 
 
 class Role3(RootModel[list[Role3Enum]]):
@@ -335,6 +349,16 @@ class Agents(BaseModel):
     params: agent_template_params.AgentTemplateParams
 
 
+class Conversations(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    conversation: conversation_1.Conversation
+    replyable: bool
+    postOnlyReason: str | None = Field(None, min_length=1)
+    taskRefs: TaskRefs
+
+
 class Connectors(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
@@ -377,3 +401,6 @@ class CompiledPlugin(BaseModel):
         description="The plugin's agent templates (D149), by name: the three files of agents/<name>/ as authored, and params.yaml parsed.",
     )
     connectors: dict[constr(max_length=64, pattern=r"^[a-z0-9]+(-[a-z0-9]+)*$"), Connectors]
+    conversations: (
+        dict[constr(max_length=64, pattern=r"^[a-z0-9]+(-[a-z0-9]+)*$"), Conversations] | None
+    ) = None

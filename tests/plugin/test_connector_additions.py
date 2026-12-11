@@ -118,13 +118,13 @@ def test_supports_must_be_unique_kind_references(supports):
     assert errors(entries)
 
 
-def test_conversations_folder_is_reserved_until_its_schema_is_implemented():
+def test_conversations_folder_requires_its_contract_fields():
     entries = files() + [
         TreeEntry(
             "conversations/thread/conversation.yaml", b"apiVersion: runwhen.com/conversation/v1\n"
         )
     ]
-    assert any(d.code == "E_RESERVED_KIND" for d in errors(entries))
+    assert any(d.code == "E_CONVERSATION" for d in errors(entries))
 
 
 def test_explicit_skill_connector_binding_survives_compilation():

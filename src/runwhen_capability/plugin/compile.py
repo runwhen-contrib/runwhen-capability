@@ -42,6 +42,8 @@ from ..contracts import TreeEntry, check, load_yaml, permission_hash, schema, ta
 from ..custom.diagnostics import Diagnostic
 from ..custom.schema_notation import compile_schema_notation
 from . import PluginInvalid
+from .conversations import compile_conversations
+from .layout import bound_connector
 from .tree import PluginTree, SkillTree, load_entries
 from .validate import E_PLUGIN_MISSING, validate_tree
 
@@ -139,6 +141,9 @@ def compile_tree(
     }
     if events:
         doc["events"] = dict(sorted(events.items()))
+    conversations = compile_conversations(tree, plugin_name)
+    if conversations:
+        doc["conversations"] = conversations
     check("compiled-plugin", doc)
     return doc
 
@@ -246,7 +251,11 @@ def _compile_tasks(tree: PluginTree, plugin_name: str, skill: SkillTree) -> list
             "description": task["description"],
             "script": script,
         }
-        binding = doc.get("connector") or runwhen.get("connector")
+        binding = (
+            bound_connector(tree, skill, task)
+            if skill.kind == "conversation"
+            else doc.get("connector") or runwhen.get("connector")
+        )
         if isinstance(binding, str):
             out["connector"] = binding
         if skill.kind != "skill":
@@ -256,6 +265,8 @@ def _compile_tasks(tree: PluginTree, plugin_name: str, skill: SkillTree) -> list
         for key in ("role", "appliesTo"):
             if key in runwhen:
                 out[key] = copy.deepcopy(runwhen[key])
+        if skill.kind == "conversation":
+            out["role"] = "conversation"
         out["readOnly"] = task["readOnly"]
         if task.get("explore") is True:
             out["explore"] = True
