@@ -901,3 +901,14 @@ def test_a_dependency_mapping_cannot_alias_an_unrequired_plugin_owner():
     dependency = replace(event_dependency(), name="unrequired")
     found = validate_entries(dependency_agent(), dependencies={"kubernetes": dependency})
     assert "E_AGENT_TEMPLATE_TRIGGER" in {d.code for d in found}
+
+
+@pytest.mark.parametrize("escape", [r"\x30", r"\u0030", r"\U00000030"])
+def test_an_escaped_literal_placeholder_does_not_reference_a_connection_slot(escape):
+    entries = put(
+        dependency_agent(),
+        "agents/pods/subscriptions.yaml",
+        '- event: "connection-placeholder-' + escape + '-0/incident.assigned"\n',
+    )
+    found = validate_entries(entries, dependencies={"kubernetes": event_dependency()})
+    assert [d.code for d in found if d.severity == "error"] == ["E_AGENT_TEMPLATE_TRIGGER"]

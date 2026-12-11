@@ -272,6 +272,7 @@ _PARAM_LEFT = re.compile(r"\{\{\s*params\.[^}]*\}?\}?")
 # What a param is replaced by to validate a template: the connection placeholder is a slug that
 # a subscription's `trigger` must start with; the others fit any scalar position.
 _CONNECTION_PLACEHOLDER = "connection-placeholder"
+_CONNECTION_PROBE = "connection-reference-probe"
 _PARAM_PLACEHOLDER = {"int": "1", "bool": "true"}
 
 
@@ -1898,11 +1899,19 @@ class _Validator:
             if param.get("type") == "connection"
         }
 
-    def substitute(self, file: str, text: str, declared: dict[str, dict] | None) -> str:
+    def substitute(
+        self,
+        file: str,
+        text: str,
+        declared: dict[str, dict] | None,
+        *,
+        connections: dict[str, str] | None = None,
+    ) -> str:
         """`text` with each `{{params.<x>}}` replaced by a placeholder fit for its type; an
         undeclared name is E_AGENT_TEMPLATE_PARAM (when the params are known)."""
 
-        connections = self.connection_placeholders(text, declared)
+        if connections is None:
+            connections = self.connection_placeholders(text, declared)
 
         def fill(match: re.Match) -> str:
             param = (declared or {}).get(match.group(1))
@@ -1975,6 +1984,16 @@ class _Validator:
             placeholders = self.connection_placeholders(authored, declared)
             text = self.substitute(file, authored, declared)
             doc = load_yaml(text)
+            # A second substitution proves provenance after YAML unescapes scalars:
+            # actual slot references change, while authored literal sentinels do not.
+            probe = load_yaml(
+                self.substitute(
+                    file,
+                    authored,
+                    declared,
+                    connections={name: _CONNECTION_PROBE for name in placeholders},
+                )
+            )
         except (yaml.YAMLError, ValueError, RecursionError) as exc:
             self.add(E_YAML, file, None, f"not valid YAML 1.2: {exc}")
             return
@@ -2030,7 +2049,12 @@ class _Validator:
                 continue
             where = _pointer(i, key)
             connection, _, trigger_type = ref.partition("/")
-            if connection not in slots:
+            probe_items = _sequence(probe)
+            probe_item = _mapping(probe_items[i]) if i < len(probe_items) else {}
+            if (
+                connection not in slots
+                or probe_item.get(key) != f"{_CONNECTION_PROBE}/{trigger_type}"
+            ):
                 self.add(
                     E_AGENT_TEMPLATE_TRIGGER,
                     file,
