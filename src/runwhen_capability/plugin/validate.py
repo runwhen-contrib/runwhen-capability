@@ -296,23 +296,27 @@ def validate_tree(
         return _Validator(tree, dependencies or {}).run()
     out = []
     seen = set()
-    for name, definition in sorted(tree.connectors.items()):
+    first = next(iter(sorted(tree.connectors)))
+    # Assign every item to exactly one context. External and unresolved bindings
+    # still get all structural checks, without treating vendor source as local.
+    groups = {name: {"skills": {}, "units": {}} for name in tree.connectors}
+    groups[None] = {"skills": {}, "units": {}}
+    for kind, units in (("skills", tree.skills), ("units", tree.units)):
+        for key, unit in units.items():
+            binding = bound_connector(tree, unit)
+            context = binding if binding in tree.connectors else first if binding is None else None
+            groups[context][kind][key] = unit
+    for name in [*sorted(tree.connectors), None]:
+        if name is None and not any(groups[name].values()):
+            continue
         projection = replace(
             tree,
-            connector=definition,
-            connector_sources=tree.sources_by_connector[name],
-            entry_point_files=tree.entry_points_by_connector[name],
-            connector_dir=f"connectors/{name}",
-            skills={
-                key: unit
-                for key, unit in tree.skills.items()
-                if bound_connector(tree, unit) in (None, name)
-            },
-            units={
-                key: unit
-                for key, unit in tree.units.items()
-                if bound_connector(tree, unit) in (None, name)
-            },
+            connector=tree.connectors.get(name),
+            connector_sources=tree.sources_by_connector.get(name, {}),
+            entry_point_files=tree.entry_points_by_connector.get(name, {}),
+            connector_dir=f"connectors/{name}" if name is not None else None,
+            skills=groups[name]["skills"],
+            units=groups[name]["units"],
         )
         validator = _Validator(projection, dependencies or {})
         validator.template_task_names = {
@@ -377,21 +381,69 @@ class _Validator:
         # platform; a dependency whose connector says otherwise answers to both).
         self.dependency_for: dict[str, CompiledDependency] = {}
         for name, dep in dependencies.items():
-            if name in self.external:
-                self.dependency_for.setdefault(name, dep)
-                self.dependency_for.setdefault(dep.platform, dep)
+            if name not in self.external:
+                continue
+            if dep.connectors:
                 for connector_name in dep.connectors:
                     self.dependency_for.setdefault(
                         connector_name, dep.for_connector(connector_name)
                     )
+            elif dep.connector is not None:
+                self.dependency_for.setdefault(dep.platform, dep)
+        # A resolved dependency authorizes its exports, never an invented alias
+        # named after the owner plugin. Unsupplied requirements remain unchecked.
+        self.external.difference_update(dependencies)
+        if tree.connectors:
+            from .deps import CompiledDependency
+
+            for connector_name, definition in tree.connectors.items():
+                permission_schema = None
+                ref = _mapping(definition.get("permissions")).get("schema")
+                source = tree.sources_by_connector.get(connector_name, {}).get("permissions")
+                if isinstance(ref, str) and isinstance(source, str):
+                    path = _resolve(source.rpartition("/")[0] + "/", ref)
+                    if path is not None and path in tree.files:
+                        try:
+                            permission_schema = json.loads(tree.files[path].decode("utf-8"))
+                        except (ValueError, UnicodeError):
+                            pass  # The connector declaration reports invalid schema files.
+                self.dependency_for[connector_name] = CompiledDependency(
+                    name=plugin.get("name", "workspace"),
+                    version=plugin.get("version", "0.0.0"),
+                    connector=definition,
+                    permission_schema=permission_schema,
+                )
+        self.external.update(self.dependency_for)
         self.dependency_pointer = {
             **{name: _pointer("extends", name) for name in extends},
             **{name: _pointer("requires", name) for name in requires},
         }
-        self.dependency_validators: dict[str, Any] = {}
+        self.dependency_validators: dict[tuple[str, str], Any] = {}
         discovery = _mapping(_mapping(connector.get("entryPoints")).get("discovery"))
         task = discovery.get("task")
-        self.discovery_task = task if isinstance(task, str) else None
+        self.discovery_tasks = {task} if isinstance(task, str) else set()
+        for path, data in tree.files.items():
+            if not path.startswith("discovery/") or not path.endswith("/discovery.yaml"):
+                continue
+            try:
+                declaration = load_yaml(data.decode("utf-8"))
+            except (yaml.YAMLError, ValueError, UnicodeError):
+                continue  # The loader reports broken declarations.
+            if not isinstance(declaration, Mapping):
+                continue
+            binding, task_name = declaration.get("connector"), declaration.get("task")
+            if (
+                isinstance(binding, str)
+                and isinstance(task_name, str)
+                and (
+                    self.plugin is None
+                    or binding in self.dependency_for
+                    or binding in self.external
+                )
+            ):
+                folder = path.split("/")[1]
+                self.discovery_tasks.add(f"discovery-{folder}/{task_name}")
+
         # A plugin.yaml or connector file that did not load leaves the platform
         # and its types unknown: type and credential checks would only cascade.
         self.types_unknowable = (
@@ -449,8 +501,10 @@ class _Validator:
         self.check_dependencies()
         self.check_connector()
         for name in sorted(tree.skills):
+            self.check_binding(tree.skills[name])
             self.check_skill(name)
         for name in sorted(tree.units):
+            self.check_binding(tree.units[name])
             self.check_unit(name)
         self.check_collection("rules", tree.rules, "rule-frontmatter")
         self.check_collection("knowledge", tree.knowledge, "knowledge-frontmatter")
@@ -459,6 +513,24 @@ class _Validator:
         self.check_agents()
         self.check_connections()
         return self.out
+
+    def check_binding(self, unit: SkillTree) -> None:
+        """A declared connector must be owned or authorized through a required plugin.
+
+        Workspace references are resolved by the platform; their item still goes
+        through the same schema, script and task checks here.
+        """
+        binding = bound_connector(self.tree, unit)
+        if self.plugin is None or binding is None or binding in self.external:
+            return
+        if binding == self.platform:
+            return
+        self.add(
+            "E_UNKNOWN_CONNECTOR",
+            unit.base + "tasks.yaml",
+            "/connector",
+            f"connector {binding!r} is not owned or exported by a required plugin",
+        )
 
     # -- plugin.yaml ----------------------------------------------------------
 
@@ -595,6 +667,15 @@ class _Validator:
                         continue
                     if platform in self.external:
                         external_parent = True
+                        owner = self.dependency_for.get(platform)
+                        if owner is not None and bare not in owner.types():
+                            self.add(
+                                E_TYPE_CHAIN,
+                                file,
+                                where,
+                                f"type {name!r}: parent {parent!r} is not declared by "
+                                f"{owner.name}/{owner.platform}",
+                            )
                     else:
                         self.add(
                             E_UNKNOWN_PLATFORM,
@@ -1570,7 +1651,7 @@ class _Validator:
         if self.types_unknowable and ctype != "runwhen/sync":
             return
         if ctype == "runwhen/sync":
-            if task_ref is None or task_ref != self.discovery_task:
+            if task_ref is None or task_ref not in self.discovery_tasks:
                 self.add(
                     E_CREDENTIAL_TYPE_UNKNOWN,
                     file,
@@ -1616,8 +1697,9 @@ class _Validator:
     def dependency_validator(self, dep: CompiledDependency) -> Any:
         """The validator of `dep`'s permission schema, or None when it has none or the
         schema is unusable (reported once, against the plugin.yaml entry naming it)."""
-        if dep.name in self.dependency_validators:
-            return self.dependency_validators[dep.name]
+        identity = (dep.name, dep.platform)
+        if identity in self.dependency_validators:
+            return self.dependency_validators[identity]
         validator = None
         schema = dep.permission_schema
         where = self.dependency_pointer.get(dep.name, _pointer("requires", dep.name))
@@ -1634,7 +1716,7 @@ class _Validator:
                     f"the permission schema of {dep.name}@{dep.version} is not a valid "
                     f"JSON Schema: {exc.message}",
                 )
-        self.dependency_validators[dep.name] = validator
+        self.dependency_validators[identity] = validator
         return validator
 
     def check_permissions(self, file, i, task, credentials: list[str]) -> None:
@@ -1649,11 +1731,11 @@ class _Validator:
             for ctype in credentials:
                 dep = self.dependency_for.get(ctype.partition("/")[0])
                 if dep is not None:
-                    owners[dep.name] = dep
+                    owners[(dep.name, dep.platform)] = dep
             for dep in owners.values():
                 validator = self.dependency_validator(dep)
                 if validator is not None:
-                    validators.append((validator, f"the {dep.name} connector's"))
+                    validators.append((validator, f"the {dep.name}/{dep.platform} connector's"))
         for j, rule in enumerate(_sequence(task.get("permissions"))):
             for validator, owner in validators:
                 self.check_permission_rule(file, i, j, rule, validator, owner)

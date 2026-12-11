@@ -171,7 +171,8 @@ def test_agent_template_can_reference_tasks_of_each_owned_connector():
             entry.path,
             entry.data.replace(
                 b"models: { primary: chat }",
-                b"models: { primary: chat }\nwrites_without_approval: [demo:connector-other/check-permissions]",
+                b"models: { primary: chat }\n"
+                b"writes_without_approval: [demo:connector-other/check-permissions]",
             ),
             entry.executable,
         )
