@@ -366,3 +366,44 @@ def test_dangling_schema_reference_is_diagnostic():
     out = _with_open_schema(entries(), "id", {"$ref": "#/$defs/absent"})
     with pytest.raises(PluginInvalid, match="E_CONVERSATION_ROUNDTRIP"):
         compile_entries(out)
+
+
+def _mismatched_reply_contract(mismatch):
+    out = entries()
+    if mismatch == "subject":
+        contract = CONVERSATION.replace("subject: widget", "subject: thread")
+    else:
+        contract = CONVERSATION.replace("connector: demo", "connector: other")
+        plugin = next(e.data.decode() for e in out if e.path == "plugin.yaml")
+        out = put(out, "plugin.yaml", plugin + "\nrequires: {other: '*'}\n")
+    return put(out, BASE + "conversation.yaml", contract)
+
+
+@pytest.mark.parametrize("mismatch", ["subject", "connector"])
+def test_unrelated_reply_payload_constraints_preserve_post_only_downgrade(mismatch):
+    out = put(
+        _mismatched_reply_contract(mismatch),
+        "events/widget-changed/schemas/widget.v1.json",
+        json.dumps(
+            {
+                "type": "object",
+                "required": ["unrelated"],
+                "properties": {"unrelated": {"type": "string"}},
+                "additionalProperties": False,
+            }
+        ),
+    )
+    conversation = compile_entries(out)["conversations"]["thread"]
+    assert conversation["replyable"] is False
+    assert "connector or subject differs" in conversation["postOnlyReason"]
+
+
+@pytest.mark.parametrize("mismatch", ["subject", "connector"])
+def test_mismatched_reply_event_still_checks_schema_structure(mismatch):
+    out = put(
+        _mismatched_reply_contract(mismatch),
+        "events/widget-changed/schemas/widget.v1.json",
+        json.dumps({"type": "object", "properties": None}),
+    )
+    with pytest.raises(PluginInvalid, match="E_CONVERSATION_SCHEMA"):
+        compile_entries(out)

@@ -133,7 +133,12 @@ def validate_conversations(tree: PluginTree) -> list[Diagnostic]:
             event_unit, event = _reply_event(tree, doc)
             if event_unit is not None and event.get("payloadSchema"):
                 payload = json.loads(event_unit.files[posixpath.normpath(event["payloadSchema"])])
-                reply_validator = _checked_validator(payload)
+                validator = _checked_validator(payload)
+                if (
+                    event.get("connector") == doc["connector"]
+                    and event.get("subject") == doc["subject"]
+                ):
+                    reply_validator = validator
         except (KeyError, TypeError, ValueError, UnicodeError, yaml.YAMLError, SchemaError) as exc:
             bad(E_CONVERSATION_SCHEMA, f"invalid conversation output or reply schema: {exc}")
         recordings = sorted(
