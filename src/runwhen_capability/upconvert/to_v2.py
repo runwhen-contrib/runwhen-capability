@@ -2,8 +2,8 @@
 """`rwtask upconvert --layout v2` -- split a plugin in today's layout into the v2 layout
 (notes 15 §2, D159 D161 D162):
 
-    integration/integration.yaml  -> connectors/<platform>/connector.yaml (+ auth/, schemas/)
-    integration/{types,facets,dependencies}.yaml
+    connector/connector.yaml  -> connectors/<platform>/connector.yaml (+ auth/, schemas/)
+    connector/{types,facets,dependencies}.yaml
                                   -> discovery/<platform>/{types,attributes,relationships}.yaml
                                      (D160: without the root type, which is `<platform>/connection`)
     entryPoints.discovery         -> discovery/<platform>/discovery.yaml
@@ -466,18 +466,18 @@ class _Converter:
                 f"skills/{skill}/ keeps {', '.join(left)}; moved out {', '.join(sorted(moved))}"
             )
 
-    # -- integration/ -------------------------------------------------------------------------
+    # -- connector/ -------------------------------------------------------------------------
 
-    def convert_integration(self) -> None:
-        integ = self.root / "integration"
+    def convert_connector(self) -> None:
+        integ = self.root / "connector"
         if not integ.is_dir():
             return
-        main = integ / "integration.yaml"
+        main = integ / "connector.yaml"
         if not main.is_file():
-            raise UpconvertError("integration/ has no integration.yaml")
+            raise UpconvertError("connector/ has no connector.yaml")
         doc = _load(main)
         if not isinstance(doc, dict) or not isinstance(doc.get("platform"), str):
-            raise UpconvertError("integration/integration.yaml has no platform")
+            raise UpconvertError("connector/connector.yaml has no platform")
         platform = doc["platform"]
         entry = doc.get("entryPoints") or {}
         triggers = doc.get("triggers") or {}
@@ -532,7 +532,7 @@ class _Converter:
             if roots:
                 self.root_type = (platform, roots[0])
 
-        # connector.yaml: today's integration.yaml minus platform/entryPoints/triggers
+        # connector.yaml: today's connector.yaml minus platform/entryPoints/triggers
         out = []
         for key, chunk in _split_top_level(main.read_text(encoding="utf-8")):
             if key == "apiVersion":
@@ -549,7 +549,7 @@ class _Converter:
         connector_text = "".join(out)
         if (integ / "auth").is_dir():
             shutil.copytree(integ / "auth", c_dir / "auth")
-        self.note(f"integration/integration.yaml -> connectors/{platform}/connector.yaml")
+        self.note(f"connector/connector.yaml -> connectors/{platform}/connector.yaml")
 
         # discovery
         disc_text = ""
@@ -573,7 +573,7 @@ class _Converter:
                         continue
                     disc_text += text
                     self.write(d_dir / new, text)
-            self.note(f"integration/ types, facets, dependencies -> discovery/{platform}/")
+            self.note(f"connector/ types, facets, dependencies -> discovery/{platform}/")
 
         # events
         event_dirs: list[tuple[Path, str]] = []
@@ -601,7 +601,7 @@ class _Converter:
         if discovery.tasks:
             self.move_tasks(discovery, d_dir)
 
-        # integration/schemas: each file goes where it is referenced
+        # connector/schemas: each file goes where it is referenced
         schemas = integ / "schemas"
         if schemas.is_dir():
             owners = {
@@ -621,10 +621,10 @@ class _Converter:
             for name in sorted(files - placed):
                 self.copy_file(schemas / name, c_dir / "schemas" / name)
                 self.result.warnings.append(
-                    f"integration/schemas/{name} is referenced by nothing; put in connectors/{platform}/schemas/"
+                    f"connector/schemas/{name} is referenced by nothing; put in connectors/{platform}/schemas/"
                 )
         shutil.rmtree(integ)
-        self.note("removed integration/")
+        self.note("removed connector/")
         cli = entry.get("cli") if isinstance(entry.get("cli"), dict) else None
         if cli:
             skill, task = _split_ref(cli["task"])
@@ -838,7 +838,7 @@ def inject_rw_compat(script: Path) -> bool:
 def convert_in_place(root: Path) -> V2Result:
     """Convert the plugin at `root` to the v2 layout, in place."""
     conv = _Converter(Path(root))
-    conv.convert_integration()
+    conv.convert_connector()
     conv.finish_skills()
     conv.move_agents()
     conv.drop_roles()

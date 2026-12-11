@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.runwhen.com/facets/v1.json",
   "title": "FacetsFile",
-  "description": "integration/facets.yaml: facet definitions with value schemas (D66, IN6).",
+  "description": "connector/facets.yaml: facet definitions with value schemas (D66, IN6).",
   "type": "object",
   "properties": {
     "facets": {

@@ -214,7 +214,7 @@ def test_resource_sync_maps_to_runwhen_sync(tmp_path):
     result = upconvert_packaged(root)
     assert tasks_doc(result)["defaults"]["credentials"] == "runwhen/sync"
     [warn] = with_code(result, "W_UPCONVERT_CREDENTIAL")
-    assert "discovery" in warn.message  # valid only on an integration's discovery entry point
+    assert "discovery" in warn.message  # valid only on an connector's discovery entry point
 
 
 def test_a_name_argument_overrides_the_skill_name():

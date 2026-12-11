@@ -21,7 +21,7 @@ from _plugin_fixtures import (
 from runwhen_capability.contracts import load_yaml, split_frontmatter
 from runwhen_capability.plugin import PluginInvalid, compile_entries, validate_entries
 
-INTEGRATION = "integration/integration.yaml"
+CONNECTOR = "connector/connector.yaml"
 TASKS = "skills/k8s-base/tasks.yaml"
 
 
@@ -53,11 +53,11 @@ def with_triggers(triggers: dict, entries=None, *, inputs: dict | None = None):
     if inputs:
         entries = edit(
             entries,
-            INTEGRATION,
+            CONNECTOR,
             "    native: passthrough\n",
             "    native: passthrough\n    inputs: " + json.dumps(inputs) + "\n",
         )
-    return edit(entries, INTEGRATION, "permissions:", dump({"triggers": triggers}) + "permissions:")
+    return edit(entries, CONNECTOR, "permissions:", dump({"triggers": triggers}) + "permissions:")
 
 
 def webhook(**over) -> dict:
@@ -102,7 +102,7 @@ def test_a_trigger_with_subject_updates_parse_and_field_paths_validates():
     assert warnings(entries) == []
 
 
-def test_updates_names_another_trigger_of_this_integration():
+def test_updates_names_another_trigger_of_this_connector():
     d = only(with_triggers({"t": scheduled(updates="nope")}), "E_TRIGGER")
     assert d.path == "/triggers/t/updates"
     assert "nope" in d.message
@@ -169,9 +169,9 @@ def test_payload_schema_is_a_json_file_of_the_plugin():
     t = webhook(refetch="k8s-base/refetch", payloadSchema="./schemas/payload.json")
     d = only(with_triggers({"t": t}), "E_TRIGGER_SCHEMA_MISSING")
     assert d.path == "/triggers/t/payloadSchema"
-    entries = put(with_triggers({"t": t}), "integration/schemas/payload.json", "{}")
+    entries = put(with_triggers({"t": t}), "connector/schemas/payload.json", "{}")
     assert errors(entries) == []
-    entries = put(entries, "integration/schemas/payload.json", "[1]")
+    entries = put(entries, "connector/schemas/payload.json", "[1]")
     assert only(entries, "E_SCHEMA_FILE_INVALID").path == "/triggers/t/payloadSchema"
 
 
@@ -510,9 +510,12 @@ def test_writes_without_approval_names_tasks_of_this_plugin():
 
 
 @pytest.mark.parametrize("key", ["writes", "writes_require_approval"])
-def test_old_write_keys_are_rejected(key):
+def test_current_plugin_write_keys_are_accepted_and_validate_refs(key):
     agent = AGENT_MD.replace("writes_without_approval:", f"{key}:")
-    only(with_agent(files=template_files(agent=agent)), "E_SCHEMA")
+    assert errors(with_agent(files=template_files(agent=agent))) == []
+    missing = agent.replace("kubernetes:k8s-base/add-note", "kubernetes:k8s-base/nope")
+    diagnostic = only(with_agent(files=template_files(agent=missing)), "E_AGENT_TEMPLATE_REF")
+    assert diagnostic.path == f"/{key}/0"
 
 
 def test_avatar_is_optional_string():

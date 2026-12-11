@@ -54,7 +54,7 @@ class Verified(BaseModel):
     )
     status: Status
     at: AwareDatetime | None = None
-    integration: common.PinnedPlugin | None = None
+    connector: common.PinnedPlugin | None = None
     rules: dict[constr(pattern=r"^sha256:[0-9a-f]{64}$"), common.Verdict] | None = None
 
 
@@ -68,7 +68,7 @@ class Connection1(BaseModel):
     )
     apiVersion: Literal["runwhen.com/connection/v1"] | None = None
     name: common.Slug
-    integration: common.PinnedPlugin
+    connector: common.PinnedPlugin
     authMethod: common.Slug
     credentialRef: common.CredentialRef
     inputs: dict[str, str | float | bool | list[Any]] | None = None
@@ -106,7 +106,7 @@ class Verified1(BaseModel):
     )
     status: Status
     at: AwareDatetime | None = None
-    integration: common.PinnedPlugin | None = None
+    connector: common.PinnedPlugin | None = None
     rules: dict[constr(pattern=r"^sha256:[0-9a-f]{64}$"), common.Verdict] | None = None
 
 
@@ -120,7 +120,7 @@ class Connection2(BaseModel):
     )
     apiVersion: Literal["runwhen.com/connection/v1"] | None = None
     name: common.Slug
-    integration: common.PinnedPlugin
+    connector: common.PinnedPlugin
     authMethod: common.Slug
     credentialRef: common.CredentialRef
     inputs: dict[str, str | float | bool | list[Any]] | None = None

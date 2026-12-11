@@ -1,8 +1,8 @@
-# source: 41a-integration-spec.md "## integration.yaml"
-apiVersion: runwhen.com/integration/v1
+# source: 41a-connector-spec.md "## connector.yaml"
+apiVersion: runwhen.com/connector/v1
 platform: kubernetes
 title: Kubernetes
-docs: https://docs.runwhen.com/integrations/kubernetes
+docs: https://docs.runwhen.com/connectors/kubernetes
 
 # --- what tools read (D38, D45) ---------------------------------------------
 credentialTypes:
@@ -51,7 +51,7 @@ permissions:                               # D68: tasks write permissions in the
 # The platform canonicalizes and hashes each rule, asks the permissionCheck task for a verdict
 # per rule, stores verdicts on the connection, and diffs required against verified.
 
-# --- how the platform plugs this integration in (resolves CD7) ---------------
+# --- how the platform plugs this connector in (resolves CD7) ---------------
 entryPoints:
   discovery:       { task: k8s-base/discover, schedule: "*/15 * * * *" }
   permissionCheck: { task: k8s-base/check-permissions }

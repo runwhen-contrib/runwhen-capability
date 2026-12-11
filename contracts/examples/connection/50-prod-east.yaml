@@ -1,7 +1,7 @@
 # source: 50-connections-credentials.md "## Auth methods and the connection record (D67)"
 # fixture: the value under the top-level `connection:` key, dedented
 name: prod-east
-integration: kubernetes@1.4.0        # pins which authMethod definition applies; upgrades re-validate
+connector: kubernetes@1.4.0        # pins which authMethod definition applies; upgrades re-validate
 authMethod: gke
 credentialRef: { kind: vault, ref: secret/data/rw/gcp-prod-sa }   # a reference, never the material
 inputs: { project: acme-prod, location: us-east1, cluster: prod-east }

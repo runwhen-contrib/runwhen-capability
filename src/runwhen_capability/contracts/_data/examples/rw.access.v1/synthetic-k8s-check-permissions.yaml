@@ -1,4 +1,4 @@
-# source: synthetic (no wiki example); consistent with 41a-integration-spec.md (D68 verdicts)
+# source: synthetic (no wiki example); consistent with 41a-connector-spec.md (D68 verdicts)
 checkedAt: 2026-11-03T09:00:00Z
 rules:
   - hash: "sha256:6e45f55209f85736fb3b9e9c49c72b2ed467bd48a3e861098bbde55a325185e0"

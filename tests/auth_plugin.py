@@ -1,9 +1,9 @@
 """Fixtures for tests/test_auth_script.py: a copy of the run-mini plugin with one task that
-reports what it can see of the credentials, and the archive of a fake integration plugin
-whose `integration/auth/` holds the auth scripts a lease's script auth plans run.
+reports what it can see of the credentials, and the archive of a fake connector plugin
+whose `connector/auth/` holds the auth scripts a lease's script auth plans run.
 
     tree = build_task_plugin(tmp_path / "plugin")        # task "auth-report"
-    data = integration_archive()                         # bytes of the integration's archive
+    data = connector_archive()                         # bytes of the connector's archive
 """
 
 from __future__ import annotations
@@ -63,7 +63,7 @@ def main(ctx, marker="", names=""):
     return {"report": report}
 """.replace("__KEY_MARKER__", KEY_MARKER)
 
-#: The auth scripts, by path under integration/ (`method.script.path` is relative to that).
+#: The auth scripts, by path under connector/ (`method.script.path` is relative to that).
 SCRIPTS = {
     # the GKE-shaped one: reads the reference key and an input, writes a kubeconfig
     "auth/fake.sh": """\
@@ -128,7 +128,7 @@ with open(os.environ["RW_AUTH_OUT_ENV"], "w") as out:
 {
   echo "== env"; env | sort
   echo "== pwd"; pwd -P
-  echo "== integration"; ls integration/auth
+  echo "== connector"; ls connector/auth
   echo "== ref"; ls -A "$RW_AUTH_REF_DIR"
 } > "$RW_AUTH_INPUT_REPORT"
 echo "project: acme-prod" > "$RW_AUTH_OUT_FILE"
@@ -136,7 +136,7 @@ echo "project: acme-prod" > "$RW_AUTH_OUT_FILE"
 }
 
 
-def integration_files(
+def connector_files(
     extra: dict[str, str] | None = None, root: dict[str, str] | None = None
 ) -> list[TreeEntry]:
     files = {
@@ -144,17 +144,17 @@ def integration_files(
             "apiVersion: runwhen.com/plugin/v1\nname: authint\nversion: 0.1.0\n"
             "description: Auth scripts for tests.\nlicense: Apache-2.0\n"
         ),
-        **{f"integration/{path}": text for path, text in SCRIPTS.items()},
-        **{f"integration/{path}": text for path, text in (extra or {}).items()},
+        **{f"connector/{path}": text for path, text in SCRIPTS.items()},
+        **{f"connector/{path}": text for path, text in (extra or {}).items()},
         **(root or {}),  # plugin-root paths: a v2 connector's `connectors/<n>/auth/...`
     }
     return [TreeEntry(path, text.encode(), False) for path, text in sorted(files.items())]
 
 
-def integration_archive(
+def connector_archive(
     extra: dict[str, str] | None = None, root: dict[str, str] | None = None
 ) -> bytes:
-    return archive.build(integration_files(extra, root))
+    return archive.build(connector_files(extra, root))
 
 
 def build_task_plugin(dest: Path) -> Path:

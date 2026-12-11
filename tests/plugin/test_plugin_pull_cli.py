@@ -293,7 +293,7 @@ def test_pull_writes_self_contained_editor_schemas(ops_dir, cache, remote, capsy
             "tasks",
             "skill-frontmatter",
             "plugin",
-            "integration",
+            "connector",
             "types",
             "facets",
             "dependencies",

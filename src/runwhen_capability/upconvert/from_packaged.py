@@ -181,7 +181,7 @@ def _convert_credentials(manifest: dict, diags: Diagnostics) -> list[str | dict]
         notes = []
         if entry == "runwhen/sync":
             notes.append(
-                "runwhen/sync is platform-minted and valid only on an integration's discovery "
+                "runwhen/sync is platform-minted and valid only on an connector's discovery "
                 "entry-point task, so validation will flag it in a lone skill"
             )
         if need.get("optional"):

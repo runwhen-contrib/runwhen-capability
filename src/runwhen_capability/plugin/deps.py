@@ -1,4 +1,4 @@
-"""Required integrations for `rwtask validate|compile --with SPEC` (INT-2).
+"""Required connectors for `rwtask validate|compile --with SPEC` (INT-2).
 
 A plugin that `requires` or `extends` another cannot check that plugin's types,
 credential types and permission schema on its own. `load_dependency` turns a spec into
@@ -18,7 +18,7 @@ from __future__ import annotations
 import json
 import os
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from ..contracts import ContractError, check
@@ -42,25 +42,35 @@ class DependencyError(ValueError):
 @dataclass(frozen=True)
 class CompiledDependency:
     """What validation needs of a required plugin: its identity, its merged
-    integration definition and its permission schema (None when it has none)."""
+    connector definition and its permission schema (None when it has none)."""
 
     name: str
     version: str
-    integration: dict | None
+    connector: dict | None
     permission_schema: dict | None
+    connectors: dict[str, dict] = field(default_factory=dict)
+
+    def for_connector(self, name: str) -> CompiledDependency:
+        """The typed validation view of one connector shipped by this dependency."""
+        entry = self.connectors.get(name)
+        if entry is None:
+            return self
+        return replace(
+            self, connector=entry["definition"], permission_schema=entry.get("permissionSchema")
+        )
 
     def types(self) -> set[str]:
-        """The type names (without the platform prefix) the integration declares."""
-        return set((self.integration or {}).get("types") or {})
+        """The type names (without the platform prefix) the connector declares."""
+        return set((self.connector or {}).get("types") or {})
 
     def credential_types(self) -> set[str]:
         """The full credential type names (`kubernetes/kubeconfig`) it declares."""
-        return set((self.integration or {}).get("credentialTypes") or {})
+        return set((self.connector or {}).get("credentialTypes") or {})
 
     @property
     def platform(self) -> str:
-        """The integration's platform, falling back to the plugin name."""
-        platform = (self.integration or {}).get("platform")
+        """The connector's platform, falling back to the plugin name."""
+        platform = (self.connector or {}).get("platform")
         return platform if isinstance(platform, str) else self.name
 
 
@@ -70,12 +80,14 @@ def from_compiled(doc: dict) -> CompiledDependency:
         check("compiled-plugin", doc)
     except ContractError as exc:
         raise DependencyError(f"not a valid compiled plugin: {exc}") from exc
-    integration = doc.get("integration") or None
+    connectors = doc.get("connectors") or {}
+    connector = next(iter(connectors.values()), None)
     return CompiledDependency(
         name=doc["plugin"]["name"],
         version=doc["plugin"]["version"],
-        integration=integration["definition"] if integration else None,
-        permission_schema=integration.get("permissionSchema") if integration else None,
+        connector=connector["definition"] if connector else None,
+        permission_schema=connector.get("permissionSchema") if connector else None,
+        connectors=connectors,
     )
 
 

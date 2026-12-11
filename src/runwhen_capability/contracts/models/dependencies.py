@@ -74,7 +74,7 @@ class Rules(RootModel[list[Rule]]):
 
 class DependenciesFile(BaseModel):
     """
-    integration/dependencies.yaml: dependency rules and integration-declared edge types (D66, IN7).
+    connector/dependencies.yaml: dependency rules and connector-declared edge types (D66, IN7).
     """
 
     model_config = ConfigDict(

@@ -33,7 +33,7 @@ class Connection(BaseModel):
         extra="forbid",
     )
     name: common.Slug
-    integration: common.Slug
+    connector: common.Slug
     authMethod: common.Slug
     credentialRef: common.CredentialRef
     inputs: dict[str, str | float | bool | list[Any]] | None = None

@@ -36,10 +36,10 @@ def test_loads_the_kube_mini_fixture_from_entries():
     tree = load_entries(kube_entries())
     assert tree.diagnostics == []
     assert tree.plugin["name"] == "kubernetes"
-    assert tree.integration["platform"] == "kubernetes"
-    assert set(tree.integration["types"]) == {"cluster", "namespace", "deployment", "pod"}
-    assert tree.integration_sources["platform"] == "integration/integration.yaml"
-    assert tree.integration_sources["types"] == "integration/types.yaml"
+    assert tree.connector["platform"] == "kubernetes"
+    assert set(tree.connector["types"]) == {"cluster", "namespace", "deployment", "pod"}
+    assert tree.connector_sources["platform"] == "connector/connector.yaml"
+    assert tree.connector_sources["types"] == "connector/types.yaml"
     assert set(tree.skills) == {"k8s-base", "k8s-workload-health"}
     base = tree.skills["k8s-base"]
     assert base.name == "k8s-base"
@@ -61,10 +61,10 @@ def test_executable_bit_is_kept_from_the_entries():
     }
 
 
-def test_loads_the_platform_ops_plugin_with_no_integration():
+def test_loads_the_platform_ops_plugin_with_no_connector():
     tree = load_entries(platform_ops_entries())
     assert tree.diagnostics == []
-    assert tree.integration is None and tree.integration_sources == {}
+    assert tree.connector is None and tree.connector_sources == {}
     assert tree.plugin["requires"] == {"kubernetes": "^0.2"}
     assert set(tree.skills) == {"papi-health", "papi-recovery", "pgbouncer-health"}
 
@@ -77,7 +77,7 @@ def test_round_trips_through_the_archive():
     assert via_archive.files == direct.files
     assert via_archive.executable == direct.executable
     assert via_archive.plugin == direct.plugin
-    assert via_archive.integration == direct.integration
+    assert via_archive.connector == direct.connector
     assert set(via_archive.skills) == set(direct.skills)
 
 
@@ -101,10 +101,10 @@ def test_a_yaml_file_that_is_not_a_mapping_is_e_yaml():
 
 def test_yaml_is_parsed_as_1_2():
     entries = put(
-        kube_entries(), "integration/types.yaml", "types:\n  node: { parent: x, aliases: [no] }\n"
+        kube_entries(), "connector/types.yaml", "types:\n  node: { parent: x, aliases: [no] }\n"
     )
     tree = load_entries(entries)
-    assert tree.integration["types"]["node"]["aliases"] == ["no"]
+    assert tree.connector["types"]["node"]["aliases"] == ["no"]
 
 
 def test_unparseable_frontmatter_is_e_yaml():
@@ -141,8 +141,8 @@ def test_skill_directory_without_skill_md():
     "path",
     [
         "stray.txt",
-        "integration/notes.md",
-        "integration/other/x.yaml",
+        "connector/notes.md",
+        "connector/other/x.yaml",
         "skills/k8s-base/README.md",
         "skills/loose.md",
         "rules/sub/x.md",
@@ -166,10 +166,10 @@ def test_a_path_outside_the_layout_is_e_path_not_allowed(path):
         "LICENSE",
         "CHANGELOG.md",
         "connections.yaml",
-        "integration/facets.yaml",
-        "integration/dependencies.yaml",
-        "integration/schemas/deep/x.v1.json",
-        "integration/auth/gke.py",
+        "connector/facets.yaml",
+        "connector/dependencies.yaml",
+        "connector/schemas/deep/x.v1.json",
+        "connector/auth/gke.py",
         "skills/k8s-base/lib/helpers.py",
         "skills/k8s-base/references/guide.md",
         "skills/k8s-base/assets/logo.png",
@@ -178,9 +178,9 @@ def test_a_path_outside_the_layout_is_e_path_not_allowed(path):
 )
 def test_every_layout_path_is_allowed(path):
     entries = put(kube_entries(), path, "{}" if path.endswith(("yaml", "json")) else "x")
-    if path == "integration/facets.yaml":
+    if path == "connector/facets.yaml":
         entries = put(entries, path, "facets: []\n")
-    if path == "integration/dependencies.yaml":
+    if path == "connector/dependencies.yaml":
         entries = put(entries, path, "rules: []\n")
     if path == "connections.yaml":
         entries = put(entries, path, "connections: []\n")
@@ -229,26 +229,26 @@ def test_case_colliding_paths_are_e_invalid_path():
     assert one(tree, "E_INVALID_PATH").file == "PLUGIN.yaml"
 
 
-def test_the_same_integration_key_in_two_files_is_e_duplicate_key():
+def test_the_same_connector_key_in_two_files_is_e_duplicate_key():
     entries = put(
         kube_entries(),
-        "integration/facets.yaml",
+        "connector/facets.yaml",
         "types:\n  x: {plural: xs, root: true, rootKey: k}\n",
     )
     tree = load_entries(entries)
     d = one(tree, "E_DUPLICATE_KEY")
-    assert d.file == "integration/facets.yaml" and d.path == "/types"
-    assert "integration/types.yaml" in d.message
-    assert tree.integration_sources["types"] == "integration/types.yaml"
-    assert set(tree.integration["types"]) == {"cluster", "namespace", "deployment", "pod"}
+    assert d.file == "connector/facets.yaml" and d.path == "/types"
+    assert "connector/types.yaml" in d.message
+    assert tree.connector_sources["types"] == "connector/types.yaml"
+    assert set(tree.connector["types"]) == {"cluster", "namespace", "deployment", "pod"}
 
 
-def test_integration_files_merge_each_key_from_the_file_that_has_it():
-    entries = put(kube_entries(), "integration/dependencies.yaml", "rules: []\nedgeTypes: {}\n")
+def test_connector_files_merge_each_key_from_the_file_that_has_it():
+    entries = put(kube_entries(), "connector/dependencies.yaml", "rules: []\nedgeTypes: {}\n")
     tree = load_entries(entries)
     assert tree.diagnostics == []
-    assert tree.integration["rules"] == []
-    assert tree.integration_sources["rules"] == "integration/dependencies.yaml"
+    assert tree.connector["rules"] == []
+    assert tree.connector_sources["rules"] == "connector/dependencies.yaml"
 
 
 def test_load_dir_matches_load_entries():
@@ -322,7 +322,7 @@ def test_load_skill_dir_wraps_a_lone_skill_as_a_workspace_plugin(tmp_path):
     shutil.copytree(KUBE_MINI / "skills" / "k8s-base", skill)
     tree = load_skill_dir(skill)
     assert tree.diagnostics == []
-    assert tree.plugin is None and tree.integration is None
+    assert tree.plugin is None and tree.connector is None
     assert list(tree.skills) == ["k8s-base"]
     assert tree.skills["k8s-base"].tasks["runtime"] == "kubernetes@1"
     assert "skills/k8s-base/scripts/kubectl.sh" in tree.files

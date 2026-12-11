@@ -42,7 +42,7 @@ secret, and a string that is secret anywhere else in the lease stays redacted ev
 
 Credentials, script auth plans (contracts-v4). A `credentials[]` entry whose `authPlan.method`
 is a `script` is run here, before the task, by plugin/auth_script.py (its module docstring is
-the script contract): the plan's archive (the integration plugin's, which may be another than
+the script contract): the plan's archive (the connector plugin's, which may be another than
 the task's) is loaded like the task's code, but asked of the relay by hash (`GET .../code?sha256=`)
 when it is not cached; the runner's `materialized[].reference` of the same credentialType is
 written to `$RW_AUTH_REF_DIR/<key>`; and what the script produces joins the task's environment

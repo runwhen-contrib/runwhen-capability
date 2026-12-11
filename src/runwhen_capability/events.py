@@ -5,7 +5,7 @@ D144 envelope helper that fills `match` from `matchFields`.
     check_event_tasks(spec, tasks_doc)          # [] when the sources' tasks fit their contracts
     envelope(spec, subject_key="sys_id", kind="created", version="1", payload=row)
 
-`EventSpec.from_legacy` maps an `integration.yaml` trigger block onto the same model, for
+`EventSpec.from_legacy` maps an `connector.yaml` trigger block onto the same model, for
 `rwtask upconvert` and for validating the legacy layout the same way. Standard library, pydantic
 and the contracts only; the plugin loader and `rwtask` call in, nothing here imports them.
 
@@ -113,7 +113,7 @@ class EventSpec(Event):
         *,
         follow_ups: bool = False,
     ) -> EventSpec:
-        """An `integration.yaml` `triggers.<name>` block as an event.
+        """An `connector.yaml` `triggers.<name>` block as an event.
 
         `deliveries: [schedule]` becomes `sources.poll` (`poll` task every `schedule`), and
         `deliveries: [webhook]` becomes `sources.webhook` (`webhook.scheme` and `secret` become
@@ -204,7 +204,7 @@ class EventSpec(Event):
     def from_legacy_triggers(
         cls, connector: str, triggers: Mapping[str, Mapping[str, Any]]
     ) -> dict[str, EventSpec]:
-        """Every `triggers.<name>` block of an integration as events. A trigger that another
+        """Every `triggers.<name>` block of an connector as events. A trigger that another
         names in `updates` gets `followUps: true`."""
         updated = {b.get("updates") for b in triggers.values() if isinstance(b, Mapping)}
         return {

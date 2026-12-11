@@ -65,23 +65,23 @@ def test_the_old_layout_is_unchanged():
     assert validate_entries(dir_entries(OLD)) == []
 
 
-def test_connector_and_discovery_fold_into_the_integration():
-    integration = load_dir(V2).integration
-    assert integration["platform"] == "demo"
-    assert integration["apiVersion"] == "runwhen.com/integration/v1"
-    assert integration["entryPoints"] == {
+def test_connector_and_discovery_fold_into_the_connector():
+    connector = load_dir(V2).connector
+    assert connector["platform"] == "demo"
+    assert connector["apiVersion"] == "runwhen.com/connector/v1"
+    assert connector["entryPoints"] == {
         "permissionCheck": {"task": "connector-demo/check-permissions"},
         "discovery": {"task": "discovery-inventory/discover", "schedule": "*/15 * * * *"},
     }
-    assert "check" not in integration
-    assert set(integration["types"]) == {"connection", "widget"}
-    assert integration["types"]["connection"]["plural"] == "connections"  # synthesised (D160)
-    assert integration["types"]["widget"]["parent"] == "connection"  # no parent: under the root
-    assert integration["facets"][0]["populator"]["task"] == "discovery-inventory/discover"
-    assert [r["id"] for r in integration["rules"]] == ["demo.widget-owns-widget"]
+    assert "check" not in connector
+    assert set(connector["types"]) == {"connection", "widget"}
+    assert connector["types"]["connection"]["plural"] == "connections"  # synthesised (D160)
+    assert connector["types"]["widget"]["parent"] == "connection"  # no parent: under the root
+    assert connector["facets"][0]["populator"]["task"] == "discovery-inventory/discover"
+    assert [r["id"] for r in connector["rules"]] == ["demo.widget-owns-widget"]
     tree = load_dir(V2)
-    assert tree.integration_sources["types"] == "discovery/inventory/types.yaml"
-    assert tree.integration_sources["authMethods"] == "connectors/demo/connector.yaml"
+    assert tree.connector_sources["types"] == "discovery/inventory/types.yaml"
+    assert tree.connector_sources["authMethods"] == "connectors/demo/connector.yaml"
 
 
 def test_an_explicit_root_is_kept_not_doubled_and_warned():
@@ -92,7 +92,7 @@ def test_an_explicit_root_is_kept_not_doubled_and_warned():
         "  widget: { parent: site, plural: widgets }\n",
     )
     assert errors(entries) == []
-    assert set(load_dir_entries(entries).integration["types"]) == {"site", "widget"}
+    assert set(load_dir_entries(entries).connector["types"]) == {"site", "widget"}
     assert "W_ROOT_DEPRECATED" in [d.code for d in validate_entries(entries)]
 
 
@@ -105,22 +105,25 @@ def load_dir_entries(entries):
 def test_a_connector_without_discovery_has_no_types():
     entries = [e for e in v2_entries() if not e.path.startswith("discovery/")]
     tree = load_dir_entries(entries)
-    assert set(tree.integration["types"]) == {"connection"}  # the root even with no discovery
-    assert "discovery" not in tree.integration["entryPoints"]
+    assert set(tree.connector["types"]) == {"connection"}  # the root even with no discovery
+    assert "discovery" not in tree.connector["entryPoints"]
     assert codes(entries) == ["E_UNKNOWN_TYPE"]  # only the skill's appliesTo: it has no type now
 
 
-def test_two_connectors_are_an_error_for_now():
-    entries = v2_entries() + [
+def test_two_connectors_compile_independently():
+    extra = [
         TreeEntry(
-            "connectors/other/connector.yaml",
-            data_of(v2_entries(), "connectors/demo/connector.yaml").encode(),
-        ),
+            e.path.replace("connectors/demo/", "connectors/other/"),
+            e.data.replace(b"demo/token", b"other/token"),
+            e.executable,
+        )
+        for e in v2_entries()
+        if e.path.startswith("connectors/demo/")
     ]
-    d = only(entries, "E_LAYOUT")
-    assert d.file == "connectors/"
-    assert "one connector" in d.message
-    assert "connectors/demo/" in d.message and "connectors/other/" in d.message
+    doc = compile_entries(v2_entries() + extra)
+    assert set(doc["connectors"]) == {"demo", "other"}
+    assert doc["connectors"]["other"]["definition"]["platform"] == "other"
+    assert "discovery" not in doc["connectors"]["other"]["definition"]["entryPoints"]
 
 
 def test_a_discovery_must_name_the_plugins_connector():
@@ -217,21 +220,19 @@ def test_a_folder_name_that_is_not_a_slug_is_an_error():
 
 
 @pytest.mark.parametrize("folder", ["connectors", "discovery", "events"])
-def test_integration_mixed_with_a_v2_folder_is_an_error(folder):
+def test_connector_mixed_with_a_v2_folder_is_an_error(folder):
     entries = [e for e in v2_entries() if not e.path.startswith(f"{folder}/")] + dir_entries(OLD)
-    # `entries` now has integration/ (from OLD) plus the other two v2 folders
+    # `entries` now has connector/ (from OLD) plus the other two v2 folders
     entries = [e for e in entries if not e.path.startswith(("skills/demo-base/", "agents/"))]
     mixed = [d for d in validate_entries(entries) if d.code == "E_LAYOUT_MIXED"]
     assert len(mixed) == 1
-    assert mixed[0].file == "integration/"
+    assert mixed[0].file == "connector/"
 
 
-def test_integration_with_a_v2_folder_is_not_folded():
-    entries = v2_entries() + [TreeEntry("integration/integration.yaml", b"platform: demo\n")]
+def test_connector_with_a_v2_folder_is_not_folded():
+    entries = v2_entries() + [TreeEntry("connector/connector.yaml", b"platform: demo\n")]
     tree = load_dir_entries(entries)
-    assert tree.integration == {
-        "platform": "demo"
-    }  # the v1 file wins; the v2 folders are not folded
+    assert tree.connector == {"platform": "demo"}  # the v1 file wins; the v2 folders are not folded
     assert "E_LAYOUT_MIXED" in codes(entries)
 
 
@@ -387,8 +388,8 @@ def test_compile_output_matches_the_old_layout_except_dir_and_refs():
     assert new["plugin"] == old["plugin"]
     assert new["rules"] == old["rules"] and new["knowledge"] == old["knowledge"]
     assert new["agents"] == old["agents"]
-    # the integration: same definition but its entry points name the folders' tasks
-    new_int, old_int = new["integration"], old["integration"]
+    # the connector: same definition but its entry points name the folders' tasks
+    new_int, old_int = new["connectors"]["demo"], old["connectors"]["demo"]
     assert new_int.pop("dir") == "connectors/demo"
     new_def = new_int["definition"]
     refs = {
@@ -399,6 +400,9 @@ def test_compile_output_matches_the_old_layout_except_dir_and_refs():
         entry["task"] = refs[entry["task"]]
     for facet in new_def["facets"]:
         facet["populator"]["task"] = refs[facet["populator"]["task"]]
+    assert new_def.pop("discovery") == [
+        {"name": "inventory", "task": "discovery-inventory/discover", "schedule": "*/15 * * * *"}
+    ]
     assert new_int == old_int
     # the tasks (the event task has no old-layout twin: it is a trigger there)
     new_tasks = {t["name"]: t for t in new["tasks"] if t["skill"] != "event-widget-changed"}
@@ -422,7 +426,7 @@ def test_platform_tasks_are_not_skills_and_carry_dir_and_refs():
     # a skill task keeps its old ref and has no dir: the default is skills/<skill>
     assert by_name["widget-status"]["ref"] == "demo:demo-ops/widget-status"
     assert "dir" not in by_name["widget-status"]
-    assert doc["integration"]["dir"] == "connectors/demo"
+    assert doc["connectors"]["demo"]["dir"] == "connectors/demo"
     assert validate_contract("compiled-plugin", doc) == []
 
 
@@ -439,7 +443,7 @@ def test_the_task_hash_covers_the_units_own_lib():
 def test_the_old_layout_compiles_with_no_dir():
     doc = compile_entries(dir_entries(OLD))
     assert all("dir" not in t for t in doc["tasks"])
-    assert "dir" not in doc["integration"]
+    assert "dir" not in doc["connectors"]["demo"]
 
 
 def test_compile_is_independent_of_entry_order():
@@ -560,15 +564,15 @@ def test_a_declared_connection_type_is_not_doubled():
         "  widget: { parent: connection, plural: widgets }\n",
     )
     assert errors(entries) == []
-    assert list(load_dir_entries(entries).integration["types"]) == ["connection", "widget"]
+    assert list(load_dir_entries(entries).connector["types"]) == ["connection", "widget"]
 
 
 def test_an_extending_plugin_gets_no_synthesised_root():
     from runwhen_capability.plugin.layout import _synthesise_root
 
-    integration = {"types": {"widget": {"parent": "base/thing", "plural": "widgets"}}}
-    _synthesise_root(integration, "demo", {"extends": {"base": "^1"}})
-    assert list(integration["types"]) == ["widget"]
+    connector = {"types": {"widget": {"parent": "base/thing", "plural": "widgets"}}}
+    _synthesise_root(connector, "demo", {"extends": {"base": "^1"}})
+    assert list(connector["types"]) == ["widget"]
 
 
 # -- agent template subscriptions name the events/ folders' events ---------------------------
@@ -608,7 +612,7 @@ def test_an_auth_script_compiles_to_its_plugin_root_path():
     entries = _with_script("auth/token.py")
     assert errors(entries) == []
     tree = load_dir_entries(entries)
-    assert tree.integration["authMethods"]["token"]["script"] == "connectors/demo/auth/token.py"
+    assert tree.connector["authMethods"]["token"]["script"] == "connectors/demo/auth/token.py"
 
 
 def test_an_auth_script_must_exist_in_the_connectors_auth_folder():
@@ -667,8 +671,8 @@ def test_a_connector_only_workspace_tree_compiles_as_the_workspace_plugin():
     validate_contract("compiled-plugin", doc)
     assert doc["plugin"]["name"] == "workspace"
     assert doc["plugin"]["version"] == "0.0.0-rev.4"
-    assert doc["integration"] is not None
-    method = doc["integration"]["definition"]["authMethods"]["token"]
+    assert doc["connectors"]
+    method = doc["connectors"]["demo"]["definition"]["authMethods"]["token"]
     assert method["script"] == "connectors/demo/auth/token.py"
     assert [t["ref"] for t in doc["tasks"]] == ["workspace:connector-demo/check-permissions"]
 
@@ -676,13 +680,13 @@ def test_a_connector_only_workspace_tree_compiles_as_the_workspace_plugin():
 def test_a_connector_with_discovery_workspace_tree_compiles():
     doc = compile_entries(_workspace_tree("connectors", "discovery"), workspace_revision=1)
     assert doc["plugin"]["version"] == "0.0.0-rev.1"
-    assert "discovery" in doc["integration"]["definition"]["entryPoints"]
+    assert "discovery" in doc["connectors"]["demo"]["definition"]["entryPoints"]
 
 
-def test_a_discovery_only_tree_is_a_workspace_tree_but_needs_its_connector():
+def test_a_discovery_only_tree_can_bind_a_plugin_connector():
     # not E_PLUGIN_MISSING: the missing connector is the layout error
     assert "E_PLUGIN_MISSING" not in codes(_workspace_tree("discovery"))
-    assert "E_LAYOUT" in codes(_workspace_tree("discovery"))
+    assert "E_LAYOUT" not in codes(_workspace_tree("discovery"))
 
 
 def test_an_events_only_workspace_tree_compiles():
@@ -690,7 +694,7 @@ def test_an_events_only_workspace_tree_compiles():
     assert [d for d in validate_entries(entries) if d.severity == "error"] == []
     doc = compile_entries(entries, workspace_revision=2)
     assert doc["plugin"]["name"] == "workspace"
-    assert doc["integration"] is None
+    assert doc["connectors"] == {}
     assert set(doc["events"]) == {"widget-changed"}
 
 

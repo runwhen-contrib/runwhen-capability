@@ -5,7 +5,7 @@ plugin:
   name: runwhen-platform-ops
   description: Operate self-hosted RunWhen platform installs - papi, task workers, pgbouncer.
   requires: { kubernetes: ^0.2 }
-integration: null
+connectors: {}
 skills:
   - name: papi-health
     frontmatter:

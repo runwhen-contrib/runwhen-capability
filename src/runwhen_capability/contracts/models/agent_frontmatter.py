@@ -66,3 +66,5 @@ class AgentFrontmatter(BaseModel):
     avatar: str | None = Field(None, max_length=500)
     writes_without_approval: list[common.AgentTaskRef] | None = None
     starters: list[Starter] | None = Field(None, max_length=4)
+    writes: list[common.AgentTaskRef] | None = None
+    writes_require_approval: list[common.AgentTaskRef] | None = None

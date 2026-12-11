@@ -27,7 +27,7 @@ NAME_MAX = 64
 # Verbatim from runwhen-plugins CONTRIBUTING.md, "Porting checklist".
 PORTING_CHECKLIST = """\
 1. Generate the draft: `rwtask port <classic-bundle-dir> --plugin <name> --into plugins/<name>/skills/` (Task 5), then merge into the target skill per `porting/parity.yaml`.
-2. For each classic task, write in one line what it asserts about the source system (from `porting/inventory/*.yaml` `asserts`). Drop tasks that assert nothing, duplicate another, or need another integration's credential (record `dropped: <reason>` in parity).
+2. For each classic task, write in one line what it asserts about the source system (from `porting/inventory/*.yaml` `asserts`). Drop tasks that assert nothing, duplicate another, or need another connector's credential (record `dropped: <reason>` in parity).
 3. Re-derive from the source system: read the API object, not the classic script. Python + `ctx.run(["kubectl", ..., "-o", "json"])`; no `oc`, no `2>/dev/null`, no `|| true`, no `// 0` on command output.
 4. Outputs are data, not verdicts: lists of objects with the fields an engineer would look at (name, reason, counts, timestamps), plus booleans for threshold crossings driven by settings. No severity, title or next-steps strings.
 5. Thresholds and lookbacks are `settings` (admin) or `inputs` (caller) with defaults; lookback defaults ≥ 1h (classic 10m defaults missed most incidents).
@@ -538,7 +538,7 @@ def draft_skill(
     else:
         warnings.append(
             f"plugin {plugin!r}: no credential type is set; add `defaults.credentials` "
-            "(a type of the plugin's integration)"
+            "(a type of the plugin's connector)"
         )
     tasks_file["tasks"] = tasks_doc
 

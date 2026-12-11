@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.runwhen.com/dependencies/v1.json",
   "title": "DependenciesFile",
-  "description": "integration/dependencies.yaml: dependency rules and integration-declared edge types (D66, IN7).",
+  "description": "connector/dependencies.yaml: dependency rules and connector-declared edge types (D66, IN7).",
   "type": "object",
   "properties": {
     "edgeTypes": {

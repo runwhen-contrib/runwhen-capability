@@ -1,4 +1,4 @@
-"""The builtin webhook integration (contracts/builtin/webhook, D143 D149): an integration with
+"""The builtin webhook connector (contracts/builtin/webhook, D143 D149): an connector with
 credential type webhook/secret, no tasks and no discovery, and one trigger whose webhook body
 fields come from the connection's inputs."""
 
@@ -12,22 +12,22 @@ from runwhen_capability.plugin import validate_entries
 BUILTIN = Path(__file__).resolve().parents[2] / "contracts" / "builtin" / "webhook"
 PLUGIN = (
     "apiVersion: runwhen.com/plugin/v1\nname: webhook\nversion: 1.0.0\n"
-    "description: The builtin webhook integration.\n"
+    "description: The builtin webhook connector.\n"
 )
 
 
 def doc() -> dict:
-    return load_yaml((BUILTIN / "integration.yaml").read_text(encoding="utf-8"))
+    return load_yaml((BUILTIN / "connector.yaml").read_text(encoding="utf-8"))
 
 
-def test_it_validates_against_the_integration_schema():
-    check("integration", doc())
+def test_it_validates_against_the_connector_schema():
+    check("connector", doc())
 
 
 def test_it_validates_as_a_plugin_with_no_errors_or_warnings():
     entries = [
         TreeEntry("plugin.yaml", PLUGIN.encode()),
-        TreeEntry("integration/integration.yaml", (BUILTIN / "integration.yaml").read_bytes()),
+        TreeEntry("connector/connector.yaml", (BUILTIN / "connector.yaml").read_bytes()),
     ]
     assert validate_entries(entries) == []
 

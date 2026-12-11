@@ -60,6 +60,13 @@ class Native(Enum):
     in_cluster_token = "in-cluster-token"
 
 
+class Support(RootModel[str]):
+    root: str = Field(
+        ...,
+        pattern="^(?:(?:discovery|events)(?:/[a-z0-9][a-z0-9-]*)?|conversations/[a-z0-9][a-z0-9-]*:(?:open|post|update|reply))$",
+    )
+
+
 class Permissions(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
@@ -89,6 +96,13 @@ class Cli(BaseModel):
     task: common.TaskRef
 
 
+class Principal(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    task: common.TaskRef
+
+
 class EntryPoints(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
@@ -96,6 +110,7 @@ class EntryPoints(BaseModel):
     discovery: Discovery | None = None
     permissionCheck: PermissionCheck | None = None
     cli: Cli | None = None
+    principal: Principal | None = None
 
 
 class WhenItem(BaseModel):
@@ -125,6 +140,27 @@ class Recognizer(BaseModel):
     from_: common.QualifiedType = Field(..., alias="from")
     when: list[WhenItem] = Field(..., min_length=1)
     propose: Propose
+
+
+class Label(RootModel[str]):
+    root: str = Field(..., max_length=128, min_length=1)
+
+
+class Principal1(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    task: common.Slug
+    schema_: common.RelPath = Field(..., alias="schema")
+
+
+class DiscoveryItem(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    name: common.Slug
+    task: common.TaskRef
+    schedule: str | None = Field(None, max_length=64, min_length=1)
 
 
 class InItem(RootModel[str]):
@@ -259,7 +295,7 @@ class Secret(Enum):
     provided = "provided"
 
 
-class Type4(Enum):
+class Type2(Enum):
     hmac_sha256 = "hmac-sha256"
     bearer = "bearer"
 
@@ -273,7 +309,7 @@ class Scheme(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
     )
-    type: Type4
+    type: Type2
     signatureHeader: HeaderName | None = None
     encoding: Encoding | None = None
     prefix: str | None = Field(None, max_length=64, min_length=1)
@@ -293,7 +329,7 @@ class Webhook(BaseModel):
     recordRef: BodyPath | None = None
 
 
-class Type5(Enum):
+class Type3(Enum):
     choose = "choose"
     input = "input"
     secret = "secret"
@@ -312,7 +348,7 @@ class Step(BaseModel):
         extra="forbid",
     )
     id: common.Slug
-    type: Type5
+    type: Type3
     title: str | None = Field(None, max_length=128, min_length=1)
     when: StepWhen | None = None
     options: list[Option] | None = Field(None, max_length=20, min_length=1)
@@ -381,6 +417,7 @@ class AuthMethods(BaseModel):
     contexts: bool | None = None
     inputs: dict[constr(pattern=r"^[a-z][A-Za-z0-9]*$"), common.AuthInputSpec] | None = None
     setup: Setup | None = None
+    supports: list[Support] | None = None
 
 
 class AuthMethods1(BaseModel):
@@ -400,6 +437,7 @@ class AuthMethods1(BaseModel):
     contexts: bool | None = None
     inputs: dict[constr(pattern=r"^[a-z][A-Za-z0-9]*$"), common.AuthInputSpec] | None = None
     setup: Setup | None = None
+    supports: list[Support] | None = None
 
 
 class FieldPaths(BaseModel):
@@ -442,7 +480,7 @@ class Trigger(BaseModel):
     )
     updates: str | None = Field(
         None,
-        description="another trigger of this integration whose events are later updates for the same subjects",
+        description="another trigger of this connector whose events are later updates for the same subjects",
         max_length=64,
         pattern="^[a-z0-9]+([._-][a-z0-9]+)*$",
     )
@@ -456,19 +494,19 @@ class Trigger(BaseModel):
     )
     payloadSchema: common.RelPath | None = Field(
         None,
-        description="a JSON Schema file of this plugin (relative to integration/): the schema the agent is given for the event payload",
+        description="a JSON Schema file of this plugin (relative to connector/): the schema the agent is given for the event payload",
     )
 
 
-class Integration(BaseModel):
+class Connector(BaseModel):
     """
-    The integration: integration.yaml merged with types.yaml, facets.yaml and dependencies.yaml (D66). Each top-level key may appear in only one file.
+    The connector: connector.yaml merged with types.yaml, facets.yaml and dependencies.yaml (D66). Each top-level key may appear in only one file.
     """
 
     model_config = ConfigDict(
         extra="forbid",
     )
-    apiVersion: Literal["runwhen.com/integration/v1"] | None = None
+    apiVersion: Literal["runwhen.com/connector/v1"] | None = None
     platform: common.Slug
     title: str | None = Field(None, max_length=128, min_length=1)
     description: str | None = Field(None, max_length=1024, min_length=1)
@@ -484,7 +522,7 @@ class Integration(BaseModel):
         dict[constr(pattern=r"^[a-z0-9]+([._-][a-z0-9]+)*$", max_length=64), Trigger] | None
     ) = Field(
         None,
-        description="event types this integration can deliver (webhook and/or scheduled poll), with their setup steps",
+        description="event types this connector can deliver (webhook and/or scheduled poll), with their setup steps",
     )
     permissions: Permissions | None = None
     entryPoints: EntryPoints | None = None
@@ -494,3 +532,8 @@ class Integration(BaseModel):
     facets: facets_1.FacetList | None = None
     edgeTypes: dependencies.EdgeTypes | None = None
     rules: dependencies.Rules | None = None
+    name: str | None = Field(None, max_length=128, min_length=1)
+    icon: str | None = Field(None, max_length=2048, min_length=1)
+    labels: list[Label] | None = None
+    principal: Principal1 | None = None
+    discovery: list[DiscoveryItem] | None = None

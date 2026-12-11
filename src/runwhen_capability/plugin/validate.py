@@ -5,7 +5,7 @@ then the rules a schema cannot express (CONTRACTS.md "Plugin format").
 
 Schema
 - E_SCHEMA -- a document breaks its schema; `file` is the document's file (for the
-  merged integration, the file the offending top-level key came from) and `path`
+  merged connector, the file the offending top-level key came from) and `path`
   the JSON pointer into the document.
 
 Semantic (errors unless noted)
@@ -18,35 +18,35 @@ Semantic (errors unless noted)
 - E_OUTPUT_SCHEMA_MISSING / E_SCHEMA_FILE_NAME / E_SCHEMA_NOTATION -- an output's
   `./schemas/...` file is absent, not named `schemas/<name>.v<N>.json`, or its
   compact notation does not compile.
-- E_ENTRY_POINT_UNKNOWN -- an integration entry point names a task this plugin
+- E_ENTRY_POINT_UNKNOWN -- an connector entry point names a task this plugin
   does not have.
 - E_UNKNOWN_TYPE -- an `appliesTo` type of this plugin's own platform that its
   `types` do not declare. W_TYPE_UNCHECKED (warning) -- a type or credential type
   of a `requires`/`extends` platform, which cannot be checked without the other
-  integration (a workspace skill, with no plugin.yaml, is unchecked throughout) --
-  unless the caller supplies that integration as a dependency (`--with`), in which
+  connector (a workspace skill, with no plugin.yaml, is unchecked throughout) --
+  unless the caller supplies that connector as a dependency (`--with`), in which
   case it is checked exactly like the plugin's own: an unknown type is E_UNKNOWN_TYPE.
-  E_UNKNOWN_PLATFORM -- a platform that is neither this integration's nor named in
+  E_UNKNOWN_PLATFORM -- a platform that is neither this connector's nor named in
   `requires`/`extends`.
 - E_REQUIRES_RANGE -- a supplied dependency whose version is outside the
   `requires`/`extends` range (npm-style; `requires.platform` is not a dependency).
   W_DEPENDENCY_UNUSED (warning) -- a supplied dependency the plugin neither requires
   nor extends.
-- E_CREDENTIAL_TYPE_UNKNOWN -- a credential type this integration does not
-  declare (`generic/*` is always known; `runwhen/sync` only on the integration's
+- E_CREDENTIAL_TYPE_UNKNOWN -- a credential type this connector does not
+  declare (`generic/*` is always known; `runwhen/sync` only on the connector's
   discovery entry-point task).
-- E_PERMISSION_SCHEMA -- a task permission fails the integration's own permission
+- E_PERMISSION_SCHEMA -- a task permission fails the connector's own permission
   schema, or that schema cannot be loaded. Only tasks that use one of this
-  integration's credential types are checked; the others are checked against the
+  connector's credential types are checked; the others are checked against the
   permission schema of the supplied dependency that owns their credential type, and
   otherwise rely on a required
-  integration (INT-2 adds that lookup).
-- E_TYPE_CHAIN -- an integration type whose parent chain does not end at the one
-  root (unknown parent, cycle), or the integration does not have exactly one root.
-  An integration that `extends` another may have none: its types chain to a
+  connector (INT-2 adds that lookup).
+- E_TYPE_CHAIN -- an connector type whose parent chain does not end at the one
+  root (unknown parent, cycle), or the connector does not have exactly one root.
+  An connector that `extends` another may have none: its types chain to a
   qualified parent of the extended platform.
 - E_FACET_SCHEMA_MISSING / E_AUTH_SCRIPT_MISSING -- a facet `schema` or an auth
-  method `script` is not a file under integration/.
+  method `script` is not a file under connector/.
 - E_SCHEMA_FILE_INVALID -- a schema file an output, an object input or a facet
   refers to is not a JSON object. E_INPUT_SCHEMA_MISSING -- an object input's
   `./schemas/...` file is absent. A non-`./` string `schema` is compact notation
@@ -74,8 +74,8 @@ Semantic (errors unless noted)
   names a task its folder's tasks.yaml lacks; a source task declares inputs/outputs that differ
   from the source's fixed contract (events.py); the `payloadSchema` is not a file of the folder.
   E_EVENT also when `connector` is not one of the plugin's `connectors/<n>/` folders (or, with
-  none, the legacy integration's `platform`), or the event name is taken by another
-  `events/<n>/` or an integration.yaml trigger.
+  none, the legacy connector's `platform`), or the event name is taken by another
+  `events/<n>/` or an connector.yaml trigger.
 - E_TRIGGER_TASK_UNKNOWN -- a trigger's `poll` or `refetch` names a task this plugin
   does not have. E_TRIGGER -- a trigger breaks a rule of its own: a schedule delivery
   without a schedule (at least 60s) and a poll task, a webhook delivery without a
@@ -83,13 +83,13 @@ Semantic (errors unless noted)
   without exactly one event-edge secret step, `webhook.secret: generated` with one, or
   both `timestampField` and `timestampHeader`.
   A trigger's `subject`, `updates`, `parse`, `fieldPaths` and `payloadSchema` (INTERFACE 3,
-  D143 D144): `updates` names another trigger of this integration; `parse` and `fieldPaths`
+  D143 D144): `updates` names another trigger of this connector; `parse` and `fieldPaths`
   need a webhook delivery, and a webhook delivery needs `refetch`, `parse` or `fieldPaths`; a
   `{{inputs.<x>}}` field path names a declared auth-method input; a poll or parse task
   without an output of kind rw.events.v1 is an E_TRIGGER (a `refetch`, or a poll with a plain
   `schema:` output named `events`, is W_TRIGGER_EVENTS_OUTPUT, a warning). `parse` is also
   checked by E_TRIGGER_TASK_UNKNOWN. E_TRIGGER_SCHEMA_MISSING -- a `payloadSchema` that is
-  not a file under integration/.
+  not a file under connector/.
 - E_TASK_CREATES_READONLY -- a `readOnly: true` task declares `creates`.
   W_TASK_CREATES_OBJECTS (warning) -- a task with `creates` has no output of kind
   rw.objects.v1 (D147).
@@ -118,7 +118,7 @@ Semantic (errors unless noted)
 
 The v2 layout (layout.py) is folded into the same shape before these run, so the rules above
 apply to its connectors/, discovery/, events/ and templates/agents/ too, with the folder in
-place of `skills/<skill>/` and `integration/`. On top:
+place of `skills/<skill>/` and `connector/`. On top:
 - E_LAYOUT_MIXED / E_LAYOUT -- reported by the loader (see tree.py).
 - E_UNIT_NAME_CLASH -- a skill named like a v2 folder (`connector-<n>`, `discovery-<n>`,
   `event-<n>`): they would share task refs.
@@ -135,6 +135,7 @@ import json
 import posixpath
 import re
 from collections.abc import Iterable, Mapping
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 import yaml
@@ -151,13 +152,13 @@ from ..contracts.plugin_schema import iter_schema_problems
 from ..custom.diagnostics import Diagnostic
 from ..custom.schema_notation import SchemaNotationError, compile_schema_notation
 from ..events import E_EVENT, EVENT_FILE, EventSpec, load_event_files
-from .layout import UNIT_KINDS
+from .layout import UNIT_KINDS, bound_connector
 from .semver import satisfies
 from .tree import (
     AGENT_FILES,
+    CONNECTOR_FILES,
     E_SKILL_MD_MISSING,
     E_YAML,
-    INTEGRATION_FILES,
     PluginTree,
     SkillTree,
     load_entries,
@@ -224,8 +225,8 @@ MAX_SKILL_BODY_LINES = 500
 
 _OUTPUT_SCHEMA_FILE = re.compile(r"schemas/[^/]+\.v[0-9]+\.json")
 _TESTS_PATH = re.compile(r"\btests/")
-_DEFAULT_INTEGRATION_FILE = "integration/integration.yaml"
-# v2 files whose content is folded into the integration: if one is unreadable the types stay unknown
+_DEFAULT_CONNECTOR_FILE = "connector/connector.yaml"
+# v2 files whose content is folded into the connector: if one is unreadable the types stay unknown
 _V2_DECLARED = frozenset(
     {"connector.yaml", "discovery.yaml", "types.yaml", "attributes.yaml", "relationships.yaml"}
 )
@@ -289,9 +290,43 @@ def validate_tree(
     """Every finding for `tree`: the loader's diagnostics, then schema violations
     and the semantic checks above. Errors and warnings alike.
 
-    `dependencies` maps a `requires`/`extends` plugin name to its compiled integration
+    `dependencies` maps a `requires`/`extends` plugin name to its compiled connector
     (see deps.load_dependency); a supplied one is checked like the plugin's own."""
-    return _Validator(tree, dependencies or {}).run()
+    if not tree.connectors or len(tree.connectors) == 1:
+        return _Validator(tree, dependencies or {}).run()
+    out = []
+    seen = set()
+    for name, definition in sorted(tree.connectors.items()):
+        projection = replace(
+            tree,
+            connector=definition,
+            connector_sources=tree.sources_by_connector[name],
+            entry_point_files=tree.entry_points_by_connector[name],
+            connector_dir=f"connectors/{name}",
+            skills={
+                key: unit
+                for key, unit in tree.skills.items()
+                if bound_connector(tree, unit) in (None, name)
+            },
+            units={
+                key: unit
+                for key, unit in tree.units.items()
+                if bound_connector(tree, unit) in (None, name)
+            },
+        )
+        validator = _Validator(projection, dependencies or {})
+        validator.template_task_names = {
+            f"{unit.name}/{task['name']}"
+            for unit in (*tree.skills.values(), *tree.units.values())
+            for task in _sequence((unit.tasks or {}).get("tasks"))
+            if isinstance(task, dict) and isinstance(task.get("name"), str)
+        }
+        for diagnostic in validator.run():
+            key = (diagnostic.code, diagnostic.file, diagnostic.path, diagnostic.message)
+            if key not in seen:
+                seen.add(key)
+                out.append(diagnostic)
+    return out
 
 
 def _pointer(*parts: object) -> str:
@@ -322,42 +357,46 @@ class _Validator:
         self.units: dict[str, SkillTree] = {**tree.units, **tree.skills}
         self.out: list[Diagnostic] = list(tree.diagnostics)
         self.plugin = tree.plugin
-        self.integration = tree.integration
-        self.sources = tree.integration_sources
+        self.connector = tree.connector
+        self.sources = tree.connector_sources
         self._event_specs: dict[str, EventSpec] | None = None
         # Files whose content did not load: their documents are not checked again.
         self.broken = {
             d.file for d in tree.diagnostics if d.code in (E_YAML, E_SKILL_MD_MISSING) and d.file
         }
-        integration = _mapping(self.integration)
-        platform = integration.get("platform")
+        connector = _mapping(self.connector)
+        platform = connector.get("platform")
         self.platform = platform if isinstance(platform, str) else None
-        self.own_types = set(_mapping(integration.get("types")))
-        self.own_credentials = set(_mapping(integration.get("credentialTypes")))
+        self.own_types = set(_mapping(connector.get("types")))
+        self.own_credentials = set(_mapping(connector.get("credentialTypes")))
         plugin = _mapping(self.plugin)
         requires, extends = _mapping(plugin.get("requires")), _mapping(plugin.get("extends"))
         self.external = set(requires) | set(extends)
         self.dependencies = dependencies
         # The supplied dependency of each external platform (a plugin is named after its
-        # platform; a dependency whose integration says otherwise answers to both).
+        # platform; a dependency whose connector says otherwise answers to both).
         self.dependency_for: dict[str, CompiledDependency] = {}
         for name, dep in dependencies.items():
             if name in self.external:
                 self.dependency_for.setdefault(name, dep)
                 self.dependency_for.setdefault(dep.platform, dep)
+                for connector_name in dep.connectors:
+                    self.dependency_for.setdefault(
+                        connector_name, dep.for_connector(connector_name)
+                    )
         self.dependency_pointer = {
             **{name: _pointer("extends", name) for name in extends},
             **{name: _pointer("requires", name) for name in requires},
         }
         self.dependency_validators: dict[str, Any] = {}
-        discovery = _mapping(_mapping(integration.get("entryPoints")).get("discovery"))
+        discovery = _mapping(_mapping(connector.get("entryPoints")).get("discovery"))
         task = discovery.get("task")
         self.discovery_task = task if isinstance(task, str) else None
-        # A plugin.yaml or integration file that did not load leaves the platform
+        # A plugin.yaml or connector file that did not load leaves the platform
         # and its types unknown: type and credential checks would only cascade.
         self.types_unknowable = (
             "plugin.yaml" in self.broken
-            or any(f in self.broken for f in INTEGRATION_FILES)
+            or any(f in self.broken for f in CONNECTOR_FILES)
             or any(
                 f.startswith(("connectors/", "discovery/")) and f.rpartition("/")[2] in _V2_DECLARED
                 for f in self.broken
@@ -365,6 +404,7 @@ class _Validator:
         )
         self.permission_validator: Any = None
         self.seen: set[tuple] = set()
+        self.template_task_names: set[str] | None = None
 
     # -- output ---------------------------------------------------------------
 
@@ -407,7 +447,7 @@ class _Validator:
         tree = self.tree
         self.check_plugin()
         self.check_dependencies()
-        self.check_integration()
+        self.check_connector()
         for name in sorted(tree.skills):
             self.check_skill(name)
         for name in sorted(tree.units):
@@ -474,25 +514,25 @@ class _Validator:
                     f"{name}@{dep.version} does not satisfy the required range {wanted!r}",
                 )
 
-    # -- integration ------------------------------------------------------------
+    # -- connector ------------------------------------------------------------
 
-    def integration_file(self, pointer: str) -> str:
+    def connector_file(self, pointer: str) -> str:
         first = pointer.lstrip("/").split("/", 1)[0].replace("~1", "/").replace("~0", "~")
         if first in self.sources:
             return self.sources[first]
-        return _DEFAULT_INTEGRATION_FILE
+        return _DEFAULT_CONNECTOR_FILE
 
     def key_file(self, key: str) -> str:
-        return self.sources.get(key, _DEFAULT_INTEGRATION_FILE)
+        return self.sources.get(key, _DEFAULT_CONNECTOR_FILE)
 
-    def check_integration(self) -> None:
-        if self.integration is None:
+    def check_connector(self) -> None:
+        if self.connector is None:
             return
         self.schema(
-            "integration",
-            self.integration,
-            _DEFAULT_INTEGRATION_FILE,
-            file_of=self.integration_file,
+            "connector",
+            self.connector,
+            _DEFAULT_CONNECTOR_FILE,
+            file_of=self.connector_file,
         )
         self.check_type_chains()
         self.check_facets()
@@ -502,9 +542,27 @@ class _Validator:
         self.check_non_secret()
         self.load_permission_validator()
         self.check_entry_points()
+        self.check_principal_schema()
+
+    def check_principal_schema(self) -> None:
+        principal = _mapping(self.connector.get("principal"))
+        ref = principal.get("schema")
+        if not isinstance(ref, str):
+            return
+        path = self.connector_path("principal", ref)
+        file = self.key_file("principal")
+        if path is None or path not in self.tree.files:
+            self.add(
+                "E_PRINCIPAL_SCHEMA_MISSING",
+                file,
+                "/principal/schema",
+                f"principal schema {ref!r} is not a file of the connector",
+            )
+            return
+        self.check_json_object(file, "/principal/schema", path)
 
     def check_type_chains(self) -> None:
-        types = self.integration.get("types")
+        types = self.connector.get("types")
         if not isinstance(types, dict) or not types:
             return
         file = self.key_file("types")
@@ -543,7 +601,7 @@ class _Validator:
                             file,
                             where,
                             f"type {name!r}: parent {parent!r} is of platform {platform!r}, "
-                            "which is neither this integration nor in requires/extends",
+                            "which is neither this connector nor in requires/extends",
                         )
                     break
                 if current in seen:
@@ -555,7 +613,7 @@ class _Validator:
                         E_TYPE_CHAIN,
                         file,
                         where,
-                        f"type {name!r}: parent {current!r} is not a type of this integration",
+                        f"type {name!r}: parent {current!r} is not a type of this connector",
                     )
                     break
                 if target.get("root") is True:
@@ -582,12 +640,12 @@ class _Validator:
 
     def check_facets(self) -> None:
         file = self.key_file("facets")
-        for i, facet in enumerate(_sequence(self.integration.get("facets"))):
+        for i, facet in enumerate(_sequence(self.connector.get("facets"))):
             ref = _mapping(facet).get("schema")
             if not isinstance(ref, str):
                 continue
             where = _pointer("facets", i, "schema")
-            path = self.integration_path("facets", ref)
+            path = self.connector_path("facets", ref)
             if path not in self.tree.files:
                 self.add(
                     E_FACET_SCHEMA_MISSING,
@@ -600,7 +658,7 @@ class _Validator:
 
     def check_auth_scripts(self) -> None:
         file = self.key_file("authMethods")
-        for name, method in _mapping(self.integration.get("authMethods")).items():
+        for name, method in _mapping(self.connector.get("authMethods")).items():
             ref = _mapping(method).get("script")
             if self.tree.layout == "v2" and self.tree.connector_dir:
                 # the fold made it the plugin-root path; it must be a file of the connector's auth/
@@ -615,7 +673,7 @@ class _Validator:
                 continue
             if (
                 isinstance(ref, str)
-                and self.integration_path("authMethods", ref) not in self.tree.files
+                and self.connector_path("authMethods", ref) not in self.tree.files
             ):
                 self.add(
                     E_AUTH_SCRIPT_MISSING,
@@ -639,7 +697,7 @@ class _Validator:
 
     def check_setup(self) -> None:
         file = self.key_file("authMethods")
-        for name, method in _mapping(self.integration.get("authMethods")).items():
+        for name, method in _mapping(self.connector.get("authMethods")).items():
             method = _mapping(method)
             steps = _sequence(_mapping(method.get("setup")).get("steps"))
             inputs = {k: _mapping(v) for k, v in _mapping(method.get("inputs")).items()}
@@ -647,7 +705,7 @@ class _Validator:
 
     def all_auth_inputs(self) -> dict[str, dict]:
         found: dict[str, dict] = {}
-        for method in _mapping(self.integration.get("authMethods")).values():
+        for method in _mapping(self.connector.get("authMethods")).values():
             for k, v in _mapping(_mapping(method).get("inputs")).items():
                 found.setdefault(k, _mapping(v))
         return found
@@ -844,7 +902,7 @@ class _Validator:
 
     def event_connectors(self) -> tuple[set[str], str] | None:
         """The connector names an event may declare, and how to say so; None skips the check.
-        `connectors/<n>/` folders when there are any, else the legacy integration's `platform`
+        `connectors/<n>/` folders when there are any, else the legacy connector's `platform`
         (the name papi keys its connector by)."""
         folders = {
             parts[1]
@@ -853,9 +911,9 @@ class _Validator:
         }
         if folders:
             return folders, f"one of the plugin's connectors/ folders {sorted(folders)}"
-        platform = _mapping(self.integration).get("platform")
+        platform = _mapping(self.connector).get("platform")
         if isinstance(platform, str) and platform:
-            return {platform}, f"the integration's platform {platform!r}"
+            return {platform}, f"the connector's platform {platform!r}"
         return None
 
     def check_events(self) -> None:
@@ -865,7 +923,7 @@ class _Validator:
         connector is the plugin's and the name is not taken by another event or trigger (E_EVENT,
         as papi's loader)."""
         connectors = self.event_connectors()
-        triggers = _mapping(self.integration.get("triggers")) if self.integration else {}
+        triggers = _mapping(self.connector.get("triggers")) if self.connector else {}
         named: dict[str, str] = {}
         for folder, files in sorted(self.event_folders().items()):
             base = f"events/{folder}/"
@@ -890,7 +948,7 @@ class _Validator:
                     E_EVENT,
                     base + EVENT_FILE,
                     "/name",
-                    f"event {spec.name!r} is also a trigger of integration.yaml",
+                    f"event {spec.name!r} is also a trigger of connector.yaml",
                 )
             elif spec.name in named:
                 self.add(
@@ -911,7 +969,7 @@ class _Validator:
                     base + EVENT_FILE,
                     "/sources/webhook/setup/steps",
                     steps,
-                    self.all_auth_inputs() if self.integration else {},
+                    self.all_auth_inputs() if self.connector else {},
                     trigger=True,
                 )
 
@@ -919,7 +977,7 @@ class _Validator:
         file = self.key_file("triggers")
         tasks = self.task_names()
         auth_inputs = self.all_auth_inputs()
-        for name, trigger in _mapping(self.integration.get("triggers")).items():
+        for name, trigger in _mapping(self.connector.get("triggers")).items():
             trigger = _mapping(trigger)
             base = _pointer("triggers", name)
             deliveries = _sequence(trigger.get("deliveries"))
@@ -1006,12 +1064,12 @@ class _Validator:
                     f"{base}/updates",
                     f"trigger {name!r} updates itself; updates names another trigger",
                 )
-            elif updates not in _mapping(self.integration.get("triggers")):
+            elif updates not in _mapping(self.connector.get("triggers")):
                 self.add(
                     E_TRIGGER,
                     file,
                     f"{base}/updates",
-                    f"trigger {name!r} updates {updates!r}, not a trigger of this integration",
+                    f"trigger {name!r} updates {updates!r}, not a trigger of this connector",
                 )
         by_webhook = "webhook" in deliveries
         for key in ("parse", "fieldPaths"):
@@ -1043,7 +1101,7 @@ class _Validator:
         ref = trigger.get("payloadSchema")
         if isinstance(ref, str):
             where = f"{base}/payloadSchema"
-            path = self.integration_path("triggers", ref)
+            path = self.connector_path("triggers", ref)
             if path is None or path not in self.tree.files:
                 self.add(
                     E_TRIGGER_SCHEMA_MISSING,
@@ -1133,7 +1191,7 @@ class _Validator:
 
     def check_non_secret(self) -> None:
         file = self.key_file("credentialTypes")
-        for name, ctype in _mapping(self.integration.get("credentialTypes")).items():
+        for name, ctype in _mapping(self.connector.get("credentialTypes")).items():
             materialize = _mapping(_mapping(ctype).get("materialize"))
             env, non_secret = materialize.get("env"), materialize.get("nonSecret")
             if not isinstance(env, list) or not isinstance(non_secret, list):
@@ -1159,21 +1217,21 @@ class _Validator:
             return
         self.check_patterns(path, "", doc)
 
-    def integration_path(self, key: str, ref: str) -> str | None:
-        """`ref`, a file ref of the top-level integration `key`, as a tree path: relative to the
-        folder of the file that key came from (integration/, or a v2 connector/discovery folder)."""
-        source = self.sources.get(key, _DEFAULT_INTEGRATION_FILE)
+    def connector_path(self, key: str, ref: str) -> str | None:
+        """`ref`, a file ref of the top-level connector `key`, as a tree path: relative to the
+        folder of the file that key came from (connector/, or a v2 connector/discovery folder)."""
+        source = self.sources.get(key, _DEFAULT_CONNECTOR_FILE)
         return _resolve(source.rpartition("/")[0] + "/", ref)
 
     def under(self, key: str) -> str:
-        return self.sources.get(key, _DEFAULT_INTEGRATION_FILE).rpartition("/")[0] + "/"
+        return self.sources.get(key, _DEFAULT_CONNECTOR_FILE).rpartition("/")[0] + "/"
 
     def load_permission_validator(self) -> None:
-        ref = _mapping(self.integration.get("permissions")).get("schema")
+        ref = _mapping(self.connector.get("permissions")).get("schema")
         if not isinstance(ref, str):
             return
         file, where = self.key_file("permissions"), _pointer("permissions", "schema")
-        path = self.integration_path("permissions", ref)
+        path = self.connector_path("permissions", ref)
         if path is None or path not in self.tree.files:
             self.add(
                 E_PERMISSION_SCHEMA,
@@ -1203,7 +1261,7 @@ class _Validator:
         self.permission_validator = validator
 
     def check_entry_points(self) -> None:
-        for kind, entry in _mapping(self.integration.get("entryPoints")).items():
+        for kind, entry in _mapping(self.connector.get("entryPoints")).items():
             file = self.tree.entry_point_files.get(kind) or self.key_file("entryPoints")
             ref = _mapping(entry).get("task")
             if not isinstance(ref, str):
@@ -1305,7 +1363,7 @@ class _Validator:
                     file,
                     where,
                     f"type {ref!r} is not checked: there is no plugin.yaml, "
-                    "so no integration to check it against",
+                    "so no connector to check it against",
                 )
             elif platform == self.platform:
                 if type_name not in self.own_types:
@@ -1313,7 +1371,7 @@ class _Validator:
                         E_UNKNOWN_TYPE,
                         file,
                         where,
-                        f"type {ref!r} is not declared by this plugin's integration",
+                        f"type {ref!r} is not declared by this plugin's connector",
                     )
             elif platform in self.external:
                 dep = self.dependency_for.get(platform)
@@ -1323,14 +1381,14 @@ class _Validator:
                         file,
                         where,
                         f"type {ref!r} belongs to {platform!r}, a required or extended "
-                        "integration; not checked",
+                        "connector; not checked",
                     )
                 elif type_name not in dep.types():
                     self.add(
                         E_UNKNOWN_TYPE,
                         file,
                         where,
-                        f"type {ref!r} is not declared by the integration of "
+                        f"type {ref!r} is not declared by the connector of "
                         f"{dep.name}@{dep.version}",
                     )
             else:
@@ -1338,7 +1396,7 @@ class _Validator:
                     E_UNKNOWN_PLATFORM,
                     file,
                     where,
-                    f"type {ref!r}: platform {platform!r} is neither this plugin's integration "
+                    f"type {ref!r}: platform {platform!r} is neither this plugin's connector "
                     "nor in requires/extends",
                 )
 
@@ -1517,7 +1575,7 @@ class _Validator:
                     E_CREDENTIAL_TYPE_UNKNOWN,
                     file,
                     where,
-                    "runwhen/sync is platform-minted and allowed only on the integration's "
+                    "runwhen/sync is platform-minted and allowed only on the connector's "
                     "discovery entry-point task",
                 )
         elif platform == "generic" or ctype in self.own_credentials:
@@ -1527,7 +1585,7 @@ class _Validator:
                 E_CREDENTIAL_TYPE_UNKNOWN,
                 file,
                 where,
-                f"credential type {ctype!r} is not declared by this plugin's integration",
+                f"credential type {ctype!r} is not declared by this plugin's connector",
             )
         elif self.plugin is None or platform in self.external:
             dep = self.dependency_for.get(platform)
@@ -1536,14 +1594,14 @@ class _Validator:
                     W_TYPE_UNCHECKED,
                     file,
                     where,
-                    f"credential type {ctype!r} belongs to another integration; not checked",
+                    f"credential type {ctype!r} belongs to another connector; not checked",
                 )
             elif ctype not in dep.credential_types():
                 self.add(
                     E_CREDENTIAL_TYPE_UNKNOWN,
                     file,
                     where,
-                    f"credential type {ctype!r} is not declared by the integration of "
+                    f"credential type {ctype!r} is not declared by the connector of "
                     f"{dep.name}@{dep.version}",
                 )
         else:
@@ -1552,7 +1610,7 @@ class _Validator:
                 file,
                 where,
                 f"credential type {ctype!r}: platform {platform!r} is neither this plugin's "
-                "integration, generic, nor in requires/extends",
+                "connector, generic, nor in requires/extends",
             )
 
     def dependency_validator(self, dep: CompiledDependency) -> Any:
@@ -1585,8 +1643,8 @@ class _Validator:
             c in self.own_credentials or c.partition("/")[0] == self.platform for c in credentials
         )
         if own and self.permission_validator is not None:
-            validators.append((self.permission_validator, "the integration's"))
-        if not own:  # a task relies on the required integration that owns its credential
+            validators.append((self.permission_validator, "the connector's"))
+        if not own:  # a task relies on the required connector that owns its credential
             owners = {}
             for ctype in credentials:
                 dep = self.dependency_for.get(ctype.partition("/")[0])
@@ -1595,7 +1653,7 @@ class _Validator:
             for dep in owners.values():
                 validator = self.dependency_validator(dep)
                 if validator is not None:
-                    validators.append((validator, f"the {dep.name} integration's"))
+                    validators.append((validator, f"the {dep.name} connector's"))
         for j, rule in enumerate(_sequence(task.get("permissions"))):
             for validator, owner in validators:
                 self.check_permission_rule(file, i, j, rule, validator, owner)
@@ -1739,7 +1797,10 @@ class _Validator:
         plugin_name, colon, local = ref.rpartition(":")
         if colon and plugin_name != _mapping(self.plugin).get("name"):
             return
-        if local not in self.task_names() and self.tasks_loaded(local):
+        known = (
+            self.template_task_names if self.template_task_names is not None else self.task_names()
+        )
+        if local not in known and self.tasks_loaded(local):
             self.add(code, file, where, f"{ref!r} is not a task of this plugin")
 
     def substitute(self, file: str, text: str, declared: dict[str, str] | None) -> str:
@@ -1782,10 +1843,9 @@ class _Validator:
             return
         self.schema("agent-frontmatter", frontmatter, file)
         self.check_model_tiers(file, frontmatter)
-        for i, ref in enumerate(_sequence(frontmatter.get("writes_without_approval"))):
-            self.check_task_ref(
-                E_AGENT_TEMPLATE_REF, file, _pointer("writes_without_approval", i), ref
-            )
+        for field in ("writes", "writes_require_approval", "writes_without_approval"):
+            for i, ref in enumerate(_sequence(frontmatter.get(field))):
+                self.check_task_ref(E_AGENT_TEMPLATE_REF, file, _pointer(field, i), ref)
 
     def check_model_tiers(self, file: str, frontmatter: object) -> None:
         """A `models` value that is one lowercase word is a tier and must be a platform tier;
@@ -1818,7 +1878,7 @@ class _Validator:
             self.add(E_YAML, file, None, f"not valid YAML 1.2: {exc}")
             return
         self.schema("agent-subscriptions", doc, file)
-        triggers = _mapping(self.integration.get("triggers")) if self.integration else {}
+        triggers = _mapping(self.connector.get("triggers")) if self.connector else {}
         known = set(triggers) | self.event_names()
         # The plugin's own events/ events (not legacy triggers): `match` keys are matchFields.
         match_fields = {

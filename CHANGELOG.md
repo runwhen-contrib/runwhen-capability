@@ -21,15 +21,15 @@ Agent triggers, event envelopes and agent templates (agent-package INTERFACE 1, 
 
 - **Compiled `events` block** (D165; for papi): `compiled-plugin` gets an optional `events` object, one entry per `events/<folder>/` (both layouts): `{event, tasks, schemas}` = `event.yaml` and `tasks.yaml` parsed, and the folder's `schemas/*.json` parsed, keyed by folder-relative path (`schemas/issue-event.v1.json`). Omitted when there are no event folders, so such plugins compile byte-identically. Event tasks stay in `tasks[]`.
 - **Events (D165)**: `event.schema.json` (`events/<n>/event.yaml`), `runwhen_capability.events` (`EventSpec`, `load_event_dir`, `check_event_tasks`, `EventSpec.from_legacy`, `envelope`), `rwtask validate` checks for `events/<n>/` (`E_EVENT`, `E_EVENT_TASK_UNKNOWN`, `E_EVENT_CONTRACT`, `E_EVENT_SCHEMA_MISSING`), and `event:` (alias `trigger:`) in agent subscriptions. Legacy `triggers` still validate.
-- **The v2 plugin layout** (D158 D159; plugin-format-v2 S1): `connectors/<n>/` (connector.yaml, tasks.yaml, scripts/, lib/, auth/, schemas/), `discovery/<n>/` (discovery.yaml, tasks.yaml, types.yaml, attributes.yaml, relationships.yaml, ...), `events/<n>/` (event.yaml, tasks.yaml, ...) and `templates/agents/<n>/` load next to the old `integration/` + `agents/`; the old layout is unchanged. A plugin uses one layout (`E_LAYOUT_MIXED`), one connector and at most one discovery for now (`E_LAYOUT`). The loader folds the new folders into the old in-memory shape, so `compiled-plugin/v1` stays the same document: the tasks of a connector, discovery or event folder are in `tasks[]` (never in `skills[]`) with `skill` = `<kind>-<folder>` (`connector-linear`), `ref` = `<plugin>:<kind>-<folder>/<task>` and a new optional `dir` (the folder; omitted for a skill task, which means `skills/<skill>`). `integration.dir` (optional) is the connector folder that auth-script refs resolve against. `lease.task.dir` (optional) lets `execute` take a task's `lib/` from its folder. D160: every connector gets a synthesised root type `connection` (plural `connections`) that parentless types hang under, unless the plugin `extends` another or declares a `root: true` type (deprecated, `W_ROOT_DEPRECATED`); `appliesTo.types` accepts a bare `<connector>` as an alias for `<connector>/connection`. `rwtask test <kind>-<folder>` reads that folder's `tests/`.
+- **The v2 plugin layout** (D158 D159; plugin-format-v2 S1): `connectors/<n>/` (connector.yaml, tasks.yaml, scripts/, lib/, auth/, schemas/), `discovery/<n>/` (discovery.yaml, tasks.yaml, types.yaml, attributes.yaml, relationships.yaml, ...), `events/<n>/` (event.yaml, tasks.yaml, ...) and `templates/agents/<n>/` load next to the old `connector/` + `agents/`; the old layout is unchanged. A plugin uses one layout (`E_LAYOUT_MIXED`), one connector and at most one discovery for now (`E_LAYOUT`). The loader folds the new folders into the old in-memory shape, so `compiled-plugin/v1` stays the same document: the tasks of a connector, discovery or event folder are in `tasks[]` (never in `skills[]`) with `skill` = `<kind>-<folder>` (`connector-linear`), `ref` = `<plugin>:<kind>-<folder>/<task>` and a new optional `dir` (the folder; omitted for a skill task, which means `skills/<skill>`). `connector.dir` (optional) is the connector folder that auth-script refs resolve against. `lease.task.dir` (optional) lets `execute` take a task's `lib/` from its folder. D160: every connector gets a synthesised root type `connection` (plural `connections`) that parentless types hang under, unless the plugin `extends` another or declares a `root: true` type (deprecated, `W_ROOT_DEPRECATED`); `appliesTo.types` accepts a bare `<connector>` as an alias for `<connector>/connection`. `rwtask test <kind>-<folder>` reads that folder's `tests/`.
 - **`explore: true`** on a task (optional; carried in the compiled task): must be `readOnly: true` (`E_TASK_EXPLORE_READONLY`).
 - `W_ROLE_DEPRECATED`: `runwhen.role` in a SKILL.md of a v2 plugin. `E_EVENT` / `E_EVENTS_UNAVAILABLE`: each `events/<n>/` is checked through `runwhen_capability.events` (`load_event_dir`, `check_event_tasks`), imported lazily.
-- **Trigger fields** (`integration.schema.json`): `subject: {type}`, `updates`, `parse` (task ref), `fieldPaths` (`subjectKey` required; dotted paths or `{{inputs.<name>}}`) and `payloadSchema`. `rwtask validate`: `updates` names another trigger, `parse` / `fieldPaths` need a webhook delivery, a webhook trigger needs `refetch`, `parse` or `fieldPaths`, `{{inputs.x}}` names a declared auth input, `parse` is checked by `E_TRIGGER_TASK_UNKNOWN`, a poll or parse task needs an output of kind `rw.events.v1` (`E_TRIGGER`; a refetch, or a poll with a plain `events` schema output, is `W_TRIGGER_EVENTS_OUTPUT`), `E_TRIGGER_SCHEMA_MISSING`.
+- **Trigger fields** (`connector.schema.json`): `subject: {type}`, `updates`, `parse` (task ref), `fieldPaths` (`subjectKey` required; dotted paths or `{{inputs.<name>}}`) and `payloadSchema`. `rwtask validate`: `updates` names another trigger, `parse` / `fieldPaths` need a webhook delivery, a webhook trigger needs `refetch`, `parse` or `fieldPaths`, `{{inputs.x}}` names a declared auth input, `parse` is checked by `E_TRIGGER_TASK_UNKNOWN`, a poll or parse task needs an output of kind `rw.events.v1` (`E_TRIGGER`; a refetch, or a poll with a plain `events` schema output, is `W_TRIGGER_EVENTS_OUTPUT`), `E_TRIGGER_SCHEMA_MISSING`.
 - **Output kinds** `rw.events.v1`, `rw.filter.v1`, `rw.objects.v1`, `rw.cases.v1` (D150; eval cases from an eval-source task) (schemas, generated models, examples).
-- **`creates` / `actsOn`** on a task (object kinds `<integration>/<type>`); `creates` only on a write task (`E_TASK_CREATES_READONLY`), and `W_TASK_CREATES_OBJECTS` when there is no `objects` output of kind `rw.objects.v1`. Compiled tasks carry both.
+- **`creates` / `actsOn`** on a task (object kinds `<connector>/<type>`); `creates` only on a write task (`E_TASK_CREATES_READONLY`), and `W_TASK_CREATES_OBJECTS` when there is no `objects` output of kind `rw.objects.v1`. Compiled tasks carry both.
 - **Agent schemas** `agent-frontmatter`, `agent-subscriptions`, `workspace-trigger`, `agent-template-params`.
 - **Agent templates in plugins**: `agents/<name>/{agent.md, subscriptions.yaml, params.yaml}`, validated with `{{params.*}}` substituted (`E_AGENT_TEMPLATE`, `E_AGENT_TEMPLATE_PARAM`, `E_AGENT_TEMPLATE_TRIGGER`, `E_AGENT_TEMPLATE_REF`) and compiled into an optional `agents` key of `compiled-plugin`.
-- **Builtin `webhook` integration** (`contracts/builtin/webhook/integration.yaml`).
+- **Builtin `webhook` connector** (`contracts/builtin/webhook/connector.yaml`).
 
 ### Fixed
 
@@ -42,8 +42,8 @@ Connection setup steps and trigger declarations as plugin data (setup-wizard INT
 
 ### Added
 
-- **`authMethods.<m>.setup.steps`** (`integration.schema.json`): 1 to 20 ordered steps of type `choose`, `input`, `secret`, `external-action` or `verify`, each with an optional `when` on an earlier `choose` or `secret` step. Optional, so a method without it is unchanged.
-- **`triggers`** (new optional top-level key of the integration): event types with `deliveries` (`webhook`, `schedule`), `schedule`, `poll` / `refetch` task references, a `webhook` block (`secret`, `scheme`, `eventIdHeader`, `eventTypeHeader`, `recordRef`) and their own `setup.steps` (`external-action`, and `secret` with `store: event-edge`). `compiled-plugin` carries both keys through its reference to the integration schema.
+- **`authMethods.<m>.setup.steps`** (`connector.schema.json`): 1 to 20 ordered steps of type `choose`, `input`, `secret`, `external-action` or `verify`, each with an optional `when` on an earlier `choose` or `secret` step. Optional, so a method without it is unchanged.
+- **`triggers`** (new optional top-level key of the connector): event types with `deliveries` (`webhook`, `schedule`), `schedule`, `poll` / `refetch` task references, a `webhook` block (`secret`, `scheme`, `eventIdHeader`, `eventTypeHeader`, `recordRef`) and their own `setup.steps` (`external-action`, and `secret` with `store: event-edge`). `compiled-plugin` carries both keys through its reference to the connector schema.
 - **`rwtask validate` rules** the schema cannot express (`plugin/validate.py`): `E_SETUP_STEP` (unique ids, `when` on an earlier step whose `equals` / `in` values are options of a fixed-list `choose`, one `verify`, `input` names, `store: event-edge` only under triggers), `E_SETUP_TEMPLATE` (`{{ path }}` limited to the fixed variable set, padded only with spaces, no `{{{`; `answers.<id>` names an earlier `choose` step only, a secret is shown through `secret.kind` / `secret.ref`), `E_TRIGGER_TASK_UNKNOWN` (`poll` / `refetch`), `E_TRIGGER` (schedule of at least 60s with a poll task, a webhook block exactly when deliveries has `webhook`, one event-edge secret step for `secret: provided` and none for `generated`, `timestampField` xor `timestampHeader`).
 - Examples `synthetic-linear-setup`, `synthetic-gke-setup` and twelve `invalid/setup-*`, `invalid/trigger-*` fixtures; the generated pydantic models are regenerated.
 
@@ -135,7 +135,7 @@ The V13 plugins SDK: everything on `v13/plugins` since 0.4.0 (plugins, skills, `
   the executor redacted every materialized env value, substring-matching any value of 8 or more
   characters, so `PGDATABASE=postgres` turned every "postgres" in task output into `***REDACTED***`
   and `AWS_REGION` / `AZURE_SUBSCRIPTION_ID` were mangled out of ARNs and canonical keys.
-  `integration.schema.json` `credentialTypes.*.materialize` gains an optional `nonSecret` (an array of
+  `connector.schema.json` `credentialTypes.*.materialize` gains an optional `nonSecret` (an array of
   env names, `minItems` 1, `uniqueItems`), allowed only with `env` as a list (not `fromTaskVars`, not
   `file`) and naming only names in that list: `rwtask validate` reports one that is not as
   `E_NON_SECRET_UNKNOWN`. `auth-plan.schema.json` `materialize` allows `env` with `nonSecret`
@@ -145,7 +145,7 @@ The V13 plugins SDK: everything on `v13/plugins` since 0.4.0 (plugins, skills, `
   `plugin.run.execute` takes `non_secret_env`). A `file` is always secret, and a non-secret value that
   is also a secret elsewhere in the lease stays redacted. Without the field nothing changes.
   CONTRACTS.md "Changes in contracts-v5" (V5-1), the credential type and Auth plan prose, the
-  install line, examples (`integration/synthetic-postgres-non-secret.yaml`,
+  install line, examples (`connector/synthetic-postgres-non-secret.yaml`,
   `auth-plan/synthetic-postgres-non-secret.yaml` and invalid cases), generated models and the
   packaged copy follow. Affects B/C (papi copies `materialize` into plans, the runner passes the plan
   through) and F (postgres, aws and azure mark their non-secret names).
@@ -199,7 +199,7 @@ The V13 plugins SDK: everything on `v13/plugins` since 0.4.0 (plugins, skills, `
   lease `credentials[]` entry whose `authPlan.method` is a `script`, `plugin/auth_script.py` reads
   the plan's archive (fetched through the relay by hash when not cached: `RelayClient.open_code(sha256)`
   asks `GET /v1/tasks/{id}/code?sha256=sha256:<hex>`, same size/hash checks; proposed to the runner),
-  writes `materialized[].reference` to `$RW_AUTH_REF_DIR/<key>`, and runs `integration/<path>`
+  writes `materialized[].reference` to `$RW_AUTH_REF_DIR/<key>`, and runs `connector/<path>`
   (`.py` under `python3`, `.sh` under `bash -euo pipefail`; working directory = the plugin root) with
   `RW_AUTH_INPUT_<NAME>`, `RW_AUTH_OUT_FILE` (file types) or `RW_AUTH_OUT_ENV` (env types: `NAME=value`
   lines, names limited to the plan's `materialize.env`) and `RW_AUTH_OUT_ERROR` (one `{code, message}`
@@ -270,7 +270,7 @@ The V13 plugins SDK: everything on `v13/plugins` since 0.4.0 (plugins, skills, `
   of the plugin archive. Library: `plugin.pull`, `plugin.lock`, `plugin.editor`.
 - `rwtask validate|compile <dir> --with SPEC` (repeatable) validates a plugin against the plugins it
   `requires`/`extends` (INT-2): SPEC is a plugin directory, a `*.compiled.json` or `name[@version]`
-  from `$RUNWHEN_PLUGIN_CACHE` (default `~/.cache/runwhen/plugins`). The required integration's
+  from `$RUNWHEN_PLUGIN_CACHE` (default `~/.cache/runwhen/plugins`). The required connector's
   types, credential types and permission schema are then checked like the plugin's own (no more
   `W_TYPE_UNCHECKED` for it), plus `E_REQUIRES_RANGE` (npm-style ranges, new `plugin.semver`) and
   `W_DEPENDENCY_UNUSED`. Library: `plugin.load_dependency`, `validate_tree(..., dependencies=)`.

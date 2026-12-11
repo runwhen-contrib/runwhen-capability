@@ -66,7 +66,7 @@ def _add_with_arg(subparser: argparse.ArgumentParser) -> None:
         action="append",
         default=[],
         metavar="SPEC",
-        help="a required (requires/extends) integration to validate against, repeatable: a "
+        help="a required (requires/extends) connector to validate against, repeatable: a "
         "plugin directory, a <name>-<version>.compiled.json file, or <name>[@<version>] from "
         "the plugin cache ($RUNWHEN_PLUGIN_CACHE, default ~/.cache/runwhen/plugins). Without "
         "--with, the versions pinned in the plugin's runwhen.lock (`rwtask pull`) are used; "
@@ -454,7 +454,7 @@ def _build_parser() -> argparse.ArgumentParser:
 
     pull_p = sub.add_parser(
         "pull",
-        help="pull the integrations a plugin requires/extends into the plugin cache, pin them "
+        help="pull the connectors a plugin requires/extends into the plugin cache, pin them "
         "in runwhen.lock and write offline editor schemas to .runwhen/schemas/",
     )
     pull_p.add_argument(
@@ -509,7 +509,7 @@ def _build_parser() -> argparse.ArgumentParser:
         choices=("classic", "v2"),
         default="classic",
         help="classic (default): a classic capability -> a V13 skill, see --into. v2: <src_dir> is "
-        "a plugin directory; split integration/ and mixed skills into connectors/, discovery/, "
+        "a plugin directory; split connector/ and mixed skills into connectors/, discovery/, "
         "events/ and templates/agents/ (needs --out or --in-place)",
     )
     upconvert_p.add_argument("--out", default=None, help="--layout v2: write the plugin here")

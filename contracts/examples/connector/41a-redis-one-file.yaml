@@ -1,5 +1,5 @@
-# source: 41a-integration-spec.md "## types.yaml"
-# redis plugin: the whole integration
+# source: 41a-connector-spec.md "## types.yaml"
+# redis plugin: the whole connector
 platform: redis
 types:
   instance: { root: true, rootKey: [host, port], plural: instances }

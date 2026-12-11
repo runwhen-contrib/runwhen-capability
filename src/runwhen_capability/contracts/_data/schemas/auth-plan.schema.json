@@ -8,7 +8,7 @@
     "connection": {
       "$ref": "https://schemas.runwhen.com/common/v1.json#/$defs/slug"
     },
-    "integration": {
+    "connector": {
       "$ref": "https://schemas.runwhen.com/common/v1.json#/$defs/pinnedPlugin"
     },
     "authMethod": {

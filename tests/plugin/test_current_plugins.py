@@ -1,0 +1,68 @@
+"""Compile every unchanged plugin at the immutable public-content revision CI checks out.
+
+The content checkout is real source, not a compiler fixture or a stub SDK. Local runs
+may set RUNWHEN_PLUGINS_DIR to another pristine checkout of the same content revision.
+"""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+import pytest
+
+from runwhen_capability.plugin import compile_tree, load_dir, validate_tree
+
+PLUGIN_NAMES = (
+    "aws",
+    "azure",
+    "bigpanda",
+    "carbon-black-app-control",
+    "core",
+    "dynatrace",
+    "gcp",
+    "github",
+    "harness",
+    "jenkins",
+    "kubernetes",
+    "linear",
+    "misc",
+    "netcool",
+    "plugin-tools",
+    "postgres",
+    "servicenow",
+    "slack",
+    "xmatters",
+    "zabbix",
+)
+
+
+def content_root() -> Path:
+    configured = os.environ.get("RUNWHEN_PLUGINS_DIR")
+    root = (
+        Path(configured)
+        if configured
+        else Path(__file__).parents[3] / ".current-plugins" / "plugins"
+    )
+    if not root.is_dir():
+        pytest.fail(
+            "The unchanged-plugin regression requires RUNWHEN_PLUGINS_DIR; CI checks out "
+            "runwhen-contrib/runwhen-plugins at the immutable revision in .github/workflows/ci.yml"
+        )
+    return root
+
+
+def test_public_plugin_inventory_is_complete():
+    root = content_root()
+    assert tuple(sorted(p.parent.name for p in root.glob("*/plugin.yaml"))) == PLUGIN_NAMES
+
+
+@pytest.mark.parametrize("name", PLUGIN_NAMES)
+def test_every_current_plugin_loads_unchanged(name):
+    tree = load_dir(content_root() / name)
+    problems = [d for d in validate_tree(tree) if d.severity == "error"]
+    assert problems == [], "\n".join(f"{d.file}: {d.message}" for d in problems)
+    compiled = compile_tree(tree)
+    assert compiled["plugin"]["name"] == name
+    assert "integration" not in compiled
+    assert isinstance(compiled["connectors"], dict)

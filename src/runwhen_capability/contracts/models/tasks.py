@@ -185,3 +185,4 @@ class TasksFile(BaseModel):
     defaults: Defaults | None = None
     settings: dict[constr(pattern=r"^[a-z][A-Za-z0-9]*$"), common.SettingSpec] | None = None
     tasks: list[Task] = Field(..., min_length=1)
+    connector: common.Slug | None = None

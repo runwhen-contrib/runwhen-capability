@@ -1,12 +1,12 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://schemas.runwhen.com/integration/v1.json",
-  "title": "Integration",
-  "description": "The integration: integration.yaml merged with types.yaml, facets.yaml and dependencies.yaml (D66). Each top-level key may appear in only one file.",
+  "$id": "https://schemas.runwhen.com/connector/v1.json",
+  "title": "Connector",
+  "description": "The connector: connector.yaml merged with types.yaml, facets.yaml and dependencies.yaml (D66). Each top-level key may appear in only one file.",
   "type": "object",
   "properties": {
     "apiVersion": {
-      "const": "runwhen.com/integration/v1"
+      "const": "runwhen.com/connector/v1"
     },
     "platform": {
       "$ref": "https://schemas.runwhen.com/common/v1.json#/$defs/slug"
@@ -176,6 +176,14 @@
           },
           "setup": {
             "$ref": "#/$defs/setup"
+          },
+          "supports": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^(?:(?:discovery|events)(?:/[a-z0-9][a-z0-9-]*)?|conversations/[a-z0-9][a-z0-9-]*:(?:open|post|update|reply))$"
+            },
+            "uniqueItems": true
           }
         },
         "required": [
@@ -202,7 +210,7 @@
     },
     "triggers": {
       "type": "object",
-      "description": "event types this integration can deliver (webhook and/or scheduled poll), with their setup steps",
+      "description": "event types this connector can deliver (webhook and/or scheduled poll), with their setup steps",
       "additionalProperties": {
         "$ref": "#/$defs/trigger"
       },
@@ -256,6 +264,18 @@
           "additionalProperties": false
         },
         "cli": {
+          "type": "object",
+          "properties": {
+            "task": {
+              "$ref": "https://schemas.runwhen.com/common/v1.json#/$defs/taskRef"
+            }
+          },
+          "required": [
+            "task"
+          ],
+          "additionalProperties": false
+        },
+        "principal": {
           "type": "object",
           "properties": {
             "task": {
@@ -373,6 +393,65 @@
     },
     "rules": {
       "$ref": "https://schemas.runwhen.com/dependencies/v1.json#/$defs/rules"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "icon": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 2048
+    },
+    "labels": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 128
+      },
+      "uniqueItems": true
+    },
+    "principal": {
+      "type": "object",
+      "properties": {
+        "task": {
+          "$ref": "https://schemas.runwhen.com/common/v1.json#/$defs/slug"
+        },
+        "schema": {
+          "$ref": "https://schemas.runwhen.com/common/v1.json#/$defs/relPath"
+        }
+      },
+      "required": [
+        "task",
+        "schema"
+      ],
+      "additionalProperties": false
+    },
+    "discovery": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "$ref": "https://schemas.runwhen.com/common/v1.json#/$defs/slug"
+          },
+          "task": {
+            "$ref": "https://schemas.runwhen.com/common/v1.json#/$defs/taskRef"
+          },
+          "schedule": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          }
+        },
+        "required": [
+          "name",
+          "task"
+        ],
+        "additionalProperties": false
+      }
     }
   },
   "required": [
@@ -940,7 +1019,7 @@
           "type": "string",
           "pattern": "^[a-z0-9]+([._-][a-z0-9]+)*$",
           "maxLength": 64,
-          "description": "another trigger of this integration whose events are later updates for the same subjects"
+          "description": "another trigger of this connector whose events are later updates for the same subjects"
         },
         "parse": {
           "$ref": "https://schemas.runwhen.com/common/v1.json#/$defs/taskRef",
@@ -987,7 +1066,7 @@
         },
         "payloadSchema": {
           "$ref": "https://schemas.runwhen.com/common/v1.json#/$defs/relPath",
-          "description": "a JSON Schema file of this plugin (relative to integration/): the schema the agent is given for the event payload"
+          "description": "a JSON Schema file of this plugin (relative to connector/): the schema the agent is given for the event payload"
         }
       },
       "required": [

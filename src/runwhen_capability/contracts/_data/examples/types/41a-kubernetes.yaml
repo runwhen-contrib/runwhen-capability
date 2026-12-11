@@ -1,4 +1,4 @@
-# source: 41a-integration-spec.md "## types.yaml"
+# source: 41a-connector-spec.md "## types.yaml"
 types:
   cluster:    { root: true, rootKey: server, plural: clusters }
   namespace:  { parent: cluster,   plural: namespaces,  aliases: [ns],     native: { group: "", kind: Namespace } }

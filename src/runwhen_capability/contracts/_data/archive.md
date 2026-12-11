@@ -29,7 +29,7 @@ bytes for the same version is rejected with `E_VERSION_CONFLICT`; the first arch
 
 - Files are taken from **git's tree object for the tagged commit** (`git ls-tree -r`), never from a
   working copy: untracked and ignored files can never leak in.
-- There is **no wrapper directory**: `plugin.yaml` is at the archive root, next to `integration/`,
+- There is **no wrapper directory**: `plugin.yaml` is at the archive root, next to `connector/`,
   `skills/`, `agents/`, `rules/`, `knowledge/`, `runtimes/`-free (runtimes are images, D34).
 - **Excluded**: at the archive root, `tests/` (recorded fixtures are CI evidence and can be
   large; no consumer of the archive needs them), `runwhen.lock` and `.runwhen/` (the author's pinned
@@ -75,13 +75,13 @@ extractor is tested against the same vectors.
 plugin.yaml                     required (plugin.schema.json)
 README.md  LICENSE  CHANGELOG.md   optional
 connections.yaml                optional (connections-file.schema.json; private plugins, CON-10)
-integration/                    at most one integration per plugin (D16)
-  integration.yaml              integration.schema.json; may hold every block (one-file integration)
+connector/                    at most one connector per plugin (D16)
+  connector.yaml              connector.schema.json; may hold every block (one-file connector)
   types.yaml                    types.schema.json
   facets.yaml                   facets.schema.json
   dependencies.yaml             dependencies.schema.json
   schemas/**                    facet value schemas and the permission schema, <key>.v<N>.json, immutable
-  auth/**                       auth method scripts (authMethods.<m>.script is relative to integration/)
+  auth/**                       auth method scripts (authMethods.<m>.script is relative to connector/)
 skills/<skill>/                 folder name = skill name
   SKILL.md                      required
   tasks.yaml                    only if the skill runs tasks
@@ -96,8 +96,8 @@ knowledge/<name>.md             knowledge-frontmatter.schema.json; file name = n
 ```
 
 Any other path is rejected (`E_INVALID_PLUGIN`, SDK code `E_PATH_NOT_ALLOWED`). A top-level key of the
-integration may appear in only one of the four integration files; the loader merges them into one document
-that validates against `integration.schema.json`. Every YAML file is YAML 1.2 (CONTRACTS.md). The compiled
+connector may appear in only one of the four connector files; the loader merges them into one document
+that validates against `connector.schema.json`. Every YAML file is YAML 1.2 (CONTRACTS.md). The compiled
 plugin (`compiled-plugin.schema.json`) is **not** in the archive: `rwtask compile` writes it next to the
 archive and the registry stores it in the index entry.
 

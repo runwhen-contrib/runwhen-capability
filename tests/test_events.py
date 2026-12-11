@@ -51,7 +51,7 @@ sources:
 followUps: true
 """
 
-# Linear's integration.yaml `triggers.issue.changed` (runwhen-plugins origin/main).
+# Linear's connector.yaml `triggers.issue.changed` (runwhen-plugins origin/main).
 LINEAR_TRIGGER = """
 title: Issue created, updated or closed
 deliveries: [webhook, schedule]

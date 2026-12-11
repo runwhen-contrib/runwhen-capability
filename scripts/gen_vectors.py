@@ -235,7 +235,7 @@ ARCHIVE_CASES: dict[str, tuple[str, list[TreeEntry]]] = {
                 ("a/b.txt", b"a/b\n", False),
                 ("rules/no-delete.md", b"never delete\n", False),
                 ("knowledge/runbook.md", b"restart it\n", False),
-                ("integration/integration.yaml", b"name: demo\n", False),
+                ("connector/connector.yaml", b"name: demo\n", False),
                 ("skills/a/SKILL.md", b"a\n", False),
             )
         ],

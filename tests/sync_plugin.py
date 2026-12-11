@@ -1,5 +1,5 @@
 """A copy of the run-mini fixture plugin with one task on the platform-minted
-`runwhen/sync` credential. That credential is allowed only on the integration's discovery
+`runwhen/sync` credential. That credential is allowed only on the connector's discovery
 entry-point task, and a plugin has one of those, so each of the two variants (Python and
 bash, both read the JSON at $RW_SYNC_CREDENTIAL) gets its own copy:
 
@@ -58,6 +58,6 @@ def build_sync_plugin(dest: Path, task: str) -> Path:
       sync: {{ schema: ./schemas/object.v1.json }}
 """
         )
-    with (dest / "integration" / "integration.yaml").open("a") as f:
+    with (dest / "connector" / "connector.yaml").open("a") as f:
         f.write(f"entryPoints:\n  discovery:\n    task: probe/{task}\n")
     return dest

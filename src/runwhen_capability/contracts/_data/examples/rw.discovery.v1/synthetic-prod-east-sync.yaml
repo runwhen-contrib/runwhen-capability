@@ -1,4 +1,4 @@
-# source: synthetic (no wiki example); today's papi resource-syncs API (open -> items -> commit) under 41a-integration-spec.md "The discovery sync contract"
+# source: synthetic (no wiki example); today's papi resource-syncs API (open -> items -> commit) under 41a-connector-spec.md "The discovery sync contract"
 apiVersion: rw.discovery.v1
 open:
   source: k8s-base/discover

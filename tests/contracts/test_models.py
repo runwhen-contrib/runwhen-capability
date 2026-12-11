@@ -74,40 +74,40 @@ MODEL_LOOSER_THAN_SCHEMA: dict[str, str] = {
     "connection/invalid/root-and-selector.yaml": (
         "root-level oneOf of `required` + `not: {required}` (exactly one of root/selector)"
     ),
-    "integration/invalid/setup-choose-options-and-from.yaml": (
+    "connector/invalid/setup-choose-options-and-from.yaml": (
         "setupStep `if/then` on `type` (options XOR optionsFrom); the model has the union of fields"
     ),
-    "integration/invalid/setup-external-action-no-confirm.yaml": (
+    "connector/invalid/setup-external-action-no-confirm.yaml": (
         "setupStep `if/then` on `type` (external-action requires actor, instructions, confirm)"
     ),
-    "integration/invalid/setup-secret-keys-and-content.yaml": (
+    "connector/invalid/setup-secret-keys-and-content.yaml": (
         "setupStep `if/then` on `type` (secret: keys XOR content)"
     ),
-    "integration/invalid/setup-step-stray-key.yaml": (
+    "connector/invalid/setup-step-stray-key.yaml": (
         "setupStep `if/then` on `type` (a field of another step type is `false` there)"
     ),
-    "integration/invalid/trigger-bearer-with-encoding.yaml": (
+    "connector/invalid/trigger-bearer-with-encoding.yaml": (
         "trigger scheme `if/then` on `type` (a bearer scheme has no encoding)"
     ),
-    "integration/invalid/trigger-duplicate-deliveries.yaml": (
+    "connector/invalid/trigger-duplicate-deliveries.yaml": (
         "`uniqueItems` on the enum list `deliveries`"
     ),
-    "integration/invalid/trigger-hmac-without-signature-header.yaml": (
+    "connector/invalid/trigger-hmac-without-signature-header.yaml": (
         "trigger scheme `if/then` on `type` (hmac-sha256 requires signatureHeader)"
     ),
-    "integration/invalid/trigger-step-verify.yaml": (
+    "connector/invalid/trigger-step-verify.yaml": (
         "a trigger's `setup.steps` items narrow `type` beside a `$ref`, which the model drops"
     ),
-    "integration/invalid/non-secret-with-file.yaml": (
+    "connector/invalid/non-secret-with-file.yaml": (
         "materialize `dependentSchemas` (nonSecret needs an env list and excludes a file)"
     ),
-    "integration/invalid/non-secret-with-from-task-vars.yaml": (
+    "connector/invalid/non-secret-with-from-task-vars.yaml": (
         "materialize `dependentSchemas` (nonSecret needs an env list and excludes a file)"
     ),
-    "integration/invalid/non-secret-without-env.yaml": (
+    "connector/invalid/non-secret-without-env.yaml": (
         "materialize `dependentSchemas` (nonSecret needs an env list and excludes a file)"
     ),
-    "integration/invalid/native-and-script.yaml": (
+    "connector/invalid/native-and-script.yaml": (
         "authMethods oneOf of bare `required` branches (exactly one of native/script)"
     ),
     "plugin/invalid/reserved-name-workspace.yaml": (

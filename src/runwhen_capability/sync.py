@@ -204,7 +204,7 @@ class SyncClient:
 
 
 def _key(item):
-    """(type, parent chain names) of the partition an item belongs to. Works for any integration:
+    """(type, parent chain names) of the partition an item belongs to. Works for any connector:
     a partition's parentPath is `<platform>/<plural>/<name>/...`, the item's parent is every chain
     entry but its own."""
     chain = item["identity"]["chain"]

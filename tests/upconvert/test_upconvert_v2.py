@@ -1,4 +1,4 @@
-"""`rwtask upconvert --layout v2`: integration/ and mixed skills split into the v2 layout."""
+"""`rwtask upconvert --layout v2`: connector/ and mixed skills split into the v2 layout."""
 
 from __future__ import annotations
 
@@ -93,7 +93,7 @@ def test_event_and_mixed_skill(out: Path) -> None:
     assert not (skill / "scripts/check.py").exists() and not (skill / "tests/check").exists()
     assert (skill / "scripts/write_thing.py").is_file() and (skill / "tests/write-thing").is_dir()
     assert not (skill / "schemas/viewer.v1.json").exists()
-    assert not (out / "integration").exists()
+    assert not (out / "connector").exists()
 
 
 def test_event_yaml_comes_from_event_spec(out: Path) -> None:
@@ -133,7 +133,7 @@ def test_skill_with_no_task_left_is_removed(tmp_path: Path) -> None:
         "apiVersion: runwhen.com/tasks/v1\ntasks:\n"
         "  - name: check\n    description: Checks the key.\n    script: scripts/check.py\n"
     )
-    integ = src / "integration/integration.yaml"
+    integ = src / "connector/connector.yaml"
     integ.write_text(
         integ.read_text().split("  discovery:")[0]
         + "  permissionCheck: { task: acme-base/check }\n"
@@ -211,12 +211,12 @@ def test_drop_role_variants() -> None:
 @pytest.mark.skipif(not REAL_PLUGINS.is_dir(), reason="runwhen-plugins checkout not present")
 @pytest.mark.parametrize("plugin", ["linear", "kubernetes", "servicenow"])
 def test_real_plugins(tmp_path: Path, plugin: str) -> None:
-    if not (REAL_PLUGINS / plugin / "integration").is_dir():
+    if not (REAL_PLUGINS / plugin / "connector").is_dir():
         pytest.skip(f"{plugin} in the local checkout is already in the v2 layout")
     result = upconvert_to_v2_dir(REAL_PLUGINS / plugin, tmp_path / plugin)
     assert result.changed
     root = tmp_path / plugin
-    assert not (root / "integration").exists() and not (root / "agents").exists()
+    assert not (root / "connector").exists() and not (root / "agents").exists()
     assert (root / f"connectors/{plugin}/connector.yaml").is_file()
     for md in root.glob("skills/*/SKILL.md"):
         assert "\n  role:" not in md.read_text()
@@ -233,13 +233,13 @@ def test_real_plugins(tmp_path: Path, plugin: str) -> None:
 def _no_discover(tmp_path: Path, types: str) -> tuple[Path, object]:
     src = tmp_path / "src"
     shutil.copytree(SRC, src)
-    integ = src / "integration/integration.yaml"
+    integ = src / "connector/connector.yaml"
     line = '  discovery: { task: acme-base/discover, schedule: "*/15 * * * *" }\n'
     assert line in integ.read_text()
     integ.write_text(integ.read_text().replace(line, ""))
-    (src / "integration/types.yaml").write_text(types)
-    (src / "integration/facets.yaml").unlink()
-    (src / "integration/dependencies.yaml").unlink()
+    (src / "connector/types.yaml").write_text(types)
+    (src / "connector/facets.yaml").unlink()
+    (src / "connector/dependencies.yaml").unlink()
     result = upconvert_to_v2_dir(src, tmp_path / "o")
     return tmp_path / "o", result
 
@@ -277,12 +277,12 @@ def test_applies_to_root_type_becomes_the_bare_connector(out: Path) -> None:
 def test_root_references_in_facets_and_knowledge(tmp_path: Path) -> None:
     src = tmp_path / "src"
     shutil.copytree(SRC, src)
-    (src / "integration/types.yaml").write_text(
+    (src / "connector/types.yaml").write_text(
         "types:\n  # canonicalKey: the id\n  workspace: { root: true, rootKey: id, "
         "canonicalKey: wid, plural: workspaces }\n"
         "  thing: { parent: workspace, plural: things, aliases: [t] }\n"
     )
-    facets = src / "integration/facets.yaml"
+    facets = src / "connector/facets.yaml"
     facets.write_text(facets.read_text() + "\n# x\n")
     (src / "knowledge").mkdir()
     (src / "knowledge/k.md").write_text(

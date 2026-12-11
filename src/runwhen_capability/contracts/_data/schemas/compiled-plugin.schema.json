@@ -48,39 +48,6 @@
         "$ref": "https://schemas.runwhen.com/plugin/v1.json"
       }
     },
-    "integration": {
-      "oneOf": [
-        {
-          "type": "null"
-        },
-        {
-          "type": "object",
-          "properties": {
-            "definition": {
-              "$ref": "https://schemas.runwhen.com/integration/v1.json"
-            },
-            "dir": {
-              "type": "string",
-              "pattern": "^connectors/[a-z0-9][a-z0-9-]*$",
-              "description": "v2 layout only: the connector folder that relative file refs of `definition` (auth method scripts) resolve against; omitted means integration/"
-            },
-            "permissionSchema": {
-              "type": "object"
-            },
-            "facetSchemas": {
-              "type": "object",
-              "additionalProperties": {
-                "type": "object"
-              }
-            }
-          },
-          "required": [
-            "definition"
-          ],
-          "additionalProperties": false
-        }
-      ]
-    },
     "skills": {
       "type": "array",
       "items": {
@@ -385,6 +352,9 @@
             "minItems": 1,
             "uniqueItems": true,
             "description": "object kinds this task changes or reads from the ledger (D147)"
+          },
+          "connector": {
+            "$ref": "https://schemas.runwhen.com/common/v1.json#/$defs/slug"
           }
         },
         "required": [
@@ -553,13 +523,48 @@
         ],
         "additionalProperties": false
       }
+    },
+    "connectors": {
+      "type": "object",
+      "propertyNames": {
+        "$ref": "https://schemas.runwhen.com/common/v1.json#/$defs/slug"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "definition": {
+            "$ref": "https://schemas.runwhen.com/connector/v1.json"
+          },
+          "dir": {
+            "type": "string",
+            "pattern": "^connectors/[a-z0-9][a-z0-9-]*$",
+            "description": "v2 layout only: the connector folder that relative file refs of `definition` (auth method scripts) resolve against; omitted means connector/"
+          },
+          "permissionSchema": {
+            "type": "object"
+          },
+          "facetSchemas": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "object"
+            }
+          },
+          "principalSchema": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "definition"
+        ],
+        "additionalProperties": false
+      }
     }
   },
   "required": [
     "apiVersion",
     "compiler",
     "plugin",
-    "integration",
+    "connectors",
     "skills",
     "tasks",
     "rules",
@@ -829,6 +834,9 @@
           "minItems": 1,
           "uniqueItems": true,
           "description": "object kinds this task changes or reads from the ledger (D147)"
+        },
+        "connector": {
+          "$ref": "https://schemas.runwhen.com/common/v1.json#/$defs/slug"
         }
       },
       "required": [

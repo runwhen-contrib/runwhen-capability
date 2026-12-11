@@ -21,7 +21,7 @@ EDITOR_SCHEMAS = (
     "tasks",
     "skill-frontmatter",
     "plugin",
-    "integration",
+    "connector",
     "types",
     "facets",
     "dependencies",
@@ -33,10 +33,10 @@ EDITOR_SCHEMAS = (
 YAML_FILES = {
     "plugin.yaml": "plugin",
     "skills/*/tasks.yaml": "tasks",
-    "integration/integration.yaml": "integration",
-    "integration/types.yaml": "types",
-    "integration/facets.yaml": "facets",
-    "integration/dependencies.yaml": "dependencies",
+    "connector/connector.yaml": "connector",
+    "connector/types.yaml": "types",
+    "connector/facets.yaml": "facets",
+    "connector/dependencies.yaml": "dependencies",
 }
 
 

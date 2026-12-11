@@ -84,7 +84,7 @@ class FacetList(RootModel[list[Facet]]):
 
 class FacetsFile(BaseModel):
     """
-    integration/facets.yaml: facet definitions with value schemas (D66, IN6).
+    connector/facets.yaml: facet definitions with value schemas (D66, IN6).
     """
 
     model_config = ConfigDict(

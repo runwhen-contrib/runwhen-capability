@@ -1,7 +1,7 @@
 """Script auth plans run in the executor before the task script (lane C's CON-5, CONTRACTS.md
-"Auth plan"): a lease credential whose `authPlan.method` is a `script` fetches the integration
+"Auth plan"): a lease credential whose `authPlan.method` is a `script` fetches the connector
 plugin's archive, writes the runner's `materialized[].reference` to `$RW_AUTH_REF_DIR/<key>`,
-runs `integration/<path>` with `RW_AUTH_INPUT_*` and `RW_AUTH_OUT_FILE` / `RW_AUTH_OUT_ENV`,
+runs `connector/<path>` with `RW_AUTH_INPUT_*` and `RW_AUTH_OUT_FILE` / `RW_AUTH_OUT_ENV`,
 and gives the task what it produced. A failure fails the task before its script starts."""
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ from auth_plugin import (
     SCRIPTS,
     TOKEN,
     build_task_plugin,
-    integration_archive,
+    connector_archive,
 )
 from relay_server import Response
 
@@ -68,7 +68,7 @@ ENV_TARGET = {"env": ["PGUSER", "PGPASSWORD"]}
 def file_plan(script="auth/fake.sh", *, archive_info, inputs=None, mode="0600", reference=VAULT):
     return {
         "connection": "prod-east",
-        "integration": "authint@0.1.0",
+        "connector": "authint@0.1.0",
         "authMethod": "gke",
         "credentialType": "kubernetes/kubeconfig",
         "reference": reference,
@@ -81,7 +81,7 @@ def file_plan(script="auth/fake.sh", *, archive_info, inputs=None, mode="0600", 
 def env_plan(script="auth/envpy.py", *, archive_info, inputs=None, names=None, non_secret=None):
     plan = {
         "connection": "prod-db",
-        "integration": "authint@0.1.0",
+        "connector": "authint@0.1.0",
         "authMethod": "login",
         "credentialType": "generic/env",
         "reference": {"kind": "k8s-secret", "ref": "k8s:secret@ns/db"},
@@ -102,7 +102,7 @@ def native_pg_plan(non_secret=None):
     """A native passthrough plan of a postgres-like env credential type (nothing to run)."""
     plan = {
         "connection": "prod-db",
-        "integration": "postgres@1.0.0",
+        "connector": "postgres@1.0.0",
         "authMethod": "password",
         "credentialType": "postgres/connection",
         "reference": {"kind": "k8s-secret", "ref": "k8s:secret@ns/db"},
@@ -141,7 +141,7 @@ def harness(tmp_path, monkeypatch):
 
         def install(self, extra=None, root=None) -> dict:
             """The auth archive in the cache; its `{sha256, size}` for a plan."""
-            data = integration_archive(extra, root)
+            data = connector_archive(extra, root)
             sha = archive_sha256(data)
             (cache / f"{sha.removeprefix('sha256:')}.tar").write_bytes(data)
             return {"sha256": sha, "size": len(data)}
@@ -579,18 +579,18 @@ def test_two_references_for_one_credential_type_are_refused(harness):
 @pytest.mark.parametrize(
     "path", ["../fake.sh", "auth/../../x.sh", "auth//fake.sh", "auth/./fake.sh"]
 )
-def test_a_script_path_that_leaves_integration_is_invalid_input(harness, path):
+def test_a_script_path_that_leaves_connector_is_invalid_input(harness, path):
     error = only_error(
         harness.run([file_plan(path, archive_info=harness.install())], materialized=[REFERENCE])
     )
     assert (error["code"], error["scope"]) == ("invalid_input", "auth")
-    assert "integration/" in error["message"]
+    assert "connector/" in error["message"]
     assert not harness.marker.exists()
 
 
 @pytest.mark.parametrize(
     ("path", "problem"),
-    [("auth/missing.sh", "has no integration/auth/missing.sh"), ("auth/fake.rb", "has no")],
+    [("auth/missing.sh", "has no connector/auth/missing.sh"), ("auth/fake.rb", "has no")],
 )
 def test_a_script_the_archive_does_not_have_is_internal(harness, path, problem):
     error = only_error(
@@ -622,7 +622,7 @@ def test_a_cached_archive_that_fails_its_hash_is_internal_and_nothing_runs(harne
 
 
 def test_an_auth_archive_that_is_not_cached_and_has_no_relay_is_a_dependency_failure(harness):
-    data = integration_archive()
+    data = connector_archive()
     info = {"sha256": archive_sha256(data), "size": len(data)}
     error = only_error(harness.run([file_plan(archive_info=info)], materialized=[REFERENCE]))
     assert (error["code"], error["scope"]) == ("dependency", "auth")
@@ -630,7 +630,7 @@ def test_an_auth_archive_that_is_not_cached_and_has_no_relay_is_a_dependency_fai
 
 
 def test_the_auth_archive_is_fetched_by_hash_from_the_relay_and_cached(harness, relay_server):
-    data = integration_archive()
+    data = connector_archive()
     sha = archive_sha256(data)
     info = {"sha256": sha, "size": len(data)}
     relay_server.script(
@@ -648,7 +648,7 @@ def test_the_auth_archive_is_fetched_by_hash_from_the_relay_and_cached(harness, 
 
 
 def test_the_relay_sending_another_archive_is_refused(harness, relay_server):
-    data = integration_archive()
+    data = connector_archive()
     sha = archive_sha256(data)
     relay_server.script(
         "GET",
@@ -717,8 +717,8 @@ def test_the_script_sees_its_variables_and_none_of_the_hosts_secrets(
     assert "RW_AUTH_OUT_ENV" not in env_lines  # a file type is only given its file
     ref_dir = Path(env_lines["RW_AUTH_REF_DIR"])
     assert not ref_dir.exists()  # deleted with the task
-    # the working directory is the plugin root, and integration/ is under it
-    listed = next(s for s in sections if s.startswith("integration\n")).split()[1:]
+    # the working directory is the plugin root, and connector/ is under it
+    listed = next(s for s in sections if s.startswith("connector\n")).split()[1:]
     assert sorted(listed) == sorted(Path(p).name for p in SCRIPTS if p.startswith("auth/"))
     assert sorted(next(s for s in sections if s.startswith("ref\n")).split()[1:]) == [
         "key.json",
@@ -742,7 +742,7 @@ def test_served_end_to_end_both_archives_come_from_the_relay(
 ):
     """The poll response's `materialized[].reference` reaches the script; the task's archive
     and the auth archive are each fetched from the relay (the second by hash)."""
-    data = integration_archive()
+    data = connector_archive()
     sha = archive_sha256(data)
     lease = harness.lease([file_plan(archive_info={"sha256": sha, "size": len(data)})])
     for cached in harness.cache_dir.iterdir():
@@ -841,6 +841,6 @@ def test_a_connectors_path_that_climbs_out_is_rejected(path):
 
 
 def test_script_archive_path_keeps_both_forms():
-    assert script_archive_path("auth/x.py") == "integration/auth/x.py"
+    assert script_archive_path("auth/x.py") == "connector/auth/x.py"
     assert script_archive_path("connectors/k8s/auth/x.py") == "connectors/k8s/auth/x.py"
-    assert script_archive_path("connectors/K8s/auth/x.py") == "integration/connectors/K8s/auth/x.py"
+    assert script_archive_path("connectors/K8s/auth/x.py") == "connector/connectors/K8s/auth/x.py"
