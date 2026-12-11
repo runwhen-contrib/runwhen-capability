@@ -407,3 +407,252 @@ def test_mismatched_reply_event_still_checks_schema_structure(mismatch):
     )
     with pytest.raises(PluginInvalid, match="E_CONVERSATION_SCHEMA"):
         compile_entries(out)
+
+
+def _conversation_task(compiled, operation):
+    ref = compiled["conversations"]["thread"]["taskRefs"][operation]
+    return next(task for task in compiled["tasks"] if task["ref"] == ref)
+
+
+def _harness_inputs(operation):
+    payload = {
+        "message": {"text": "Report ready", "kind": "final"},
+        "operationId": "run/episode/output/0",
+    }
+    if operation == "open":
+        payload["target"] = {"target": "C1"}
+    else:
+        payload["subject"] = {"type": "widget", "key": "demo/123"}
+        payload["state"] = {"vendor": {"thread_id": "123"}}
+    return payload
+
+
+@pytest.mark.parametrize("operation", ["open", "post", "update"])
+def test_compiled_conversation_input_schema_accepts_real_harness_envelope(operation):
+    from jsonschema import Draft202012Validator
+
+    task = _conversation_task(compile_entries(entries()), operation)
+    validator = Draft202012Validator(task["inputSchema"])
+    payload = _harness_inputs(operation)
+    validator.validate(payload)
+    payload["message"]["messageId"] = "status-1"
+    validator.validate(payload)
+    assert set(task["inputs"]) == set(payload)
+    assert all(spec["required"] is True for spec in task["inputs"].values())
+
+
+@pytest.mark.parametrize("operation", ["open", "post", "update"])
+@pytest.mark.parametrize("missing", ["message", "operationId"])
+def test_conversation_abi_requires_harness_fields(operation, missing):
+    from jsonschema import Draft202012Validator
+
+    schema = _conversation_task(compile_entries(entries()), operation)["inputSchema"]
+    payload = _harness_inputs(operation)
+    del payload[missing]
+    assert not Draft202012Validator(schema).is_valid(payload)
+
+
+@pytest.mark.parametrize("bad_target", ["C1", {}, {"target": 123}])
+def test_open_abi_validates_target_from_conversation_binding(bad_target):
+    from jsonschema import Draft202012Validator
+
+    schema = _conversation_task(compile_entries(entries()), "open")["inputSchema"]
+    payload = _harness_inputs("open")
+    payload["target"] = bad_target
+    assert not Draft202012Validator(schema).is_valid(payload)
+
+
+@pytest.mark.parametrize("operation", ["open", "post", "update"])
+@pytest.mark.parametrize("change", ["empty_operation", "no_text", "bad_kind"])
+def test_conversation_abi_rejects_invalid_message_or_operation(operation, change):
+    from jsonschema import Draft202012Validator
+
+    schema = _conversation_task(compile_entries(entries()), operation)["inputSchema"]
+    payload = _harness_inputs(operation)
+    if change == "empty_operation":
+        payload["operationId"] = ""
+    elif change == "no_text":
+        del payload["message"]["text"]
+    else:
+        payload["message"]["kind"] = "report"
+    assert not Draft202012Validator(schema).is_valid(payload)
+
+
+def test_open_target_schema_is_nested_and_changes_compiled_task_hash():
+    first = _conversation_task(compile_entries(entries()), "open")
+    out = put(
+        entries(),
+        BASE + "conversation.yaml",
+        CONVERSATION.replace("inputs: {target: string}", "inputs: {channel: string}"),
+    )
+    second = _conversation_task(compile_entries(out), "open")
+    assert second["inputSchema"]["properties"]["target"]["properties"] == {
+        "channel": {"type": "string"}
+    }
+    assert "channel" not in second["inputs"]
+    assert first["hash"] != second["hash"]
+
+
+@pytest.mark.parametrize("operation", ["open", "post", "update"])
+@pytest.mark.parametrize("field", ["extra", "message", "operationId"])
+def test_conflicting_task_inputs_are_rejected_for_reserved_abi(operation, field):
+    out = entries()
+    tasks = load_yaml(next(e.data.decode() for e in out if e.path == BASE + "tasks.yaml"))
+    task = next(task for task in tasks["tasks"] if task["name"] == operation)
+    task["inputs"] = {field: {"type": "integer", "required": False}}
+    out = put(out, BASE + "tasks.yaml", json.dumps(tasks))
+    with pytest.raises(PluginInvalid, match="E_CONVERSATION_ABI"):
+        compile_entries(out)
+
+
+def test_matching_explicit_reserved_inputs_keep_documentation():
+    from copy import deepcopy
+
+    compiled = compile_entries(entries())
+    out = entries()
+    tasks = load_yaml(next(e.data.decode() for e in out if e.path == BASE + "tasks.yaml"))
+    for task in tasks["tasks"]:
+        task["inputs"] = deepcopy(_conversation_task(compiled, task["name"])["inputs"])
+        task["inputs"]["message"]["description"] = "The harness message."
+    out = put(out, BASE + "tasks.yaml", json.dumps(tasks))
+    for task in compile_entries(out)["tasks"]:
+        if task.get("role") == "conversation":
+            assert task["inputs"]["message"]["description"] == "The harness message."
+
+
+@pytest.mark.parametrize("operation", ["open", "post", "update"])
+@pytest.mark.parametrize("change", ["extra", "extra_message", "blank_text", "long_message_id"])
+def test_conversation_abi_envelope_and_message_are_strict(operation, change):
+    from jsonschema import Draft202012Validator
+
+    schema = _conversation_task(compile_entries(entries()), operation)["inputSchema"]
+    payload = _harness_inputs(operation)
+    if change == "extra":
+        payload["extra"] = "not part of the ABI"
+    elif change == "extra_message":
+        payload["message"]["extra"] = "not part of the ABI"
+    elif change == "blank_text":
+        payload["message"]["text"] = " \n\t"
+    else:
+        payload["message"]["messageId"] = "x" * 256
+    assert not Draft202012Validator(schema).is_valid(payload)
+
+
+def test_open_target_optional_fields_and_strict_properties():
+    from jsonschema import Draft202012Validator
+
+    out = put(
+        entries(),
+        BASE + "conversation.yaml",
+        CONVERSATION.replace(
+            "inputs: {target: string}", "inputs: {target: string, region: 'string?'}"
+        ),
+    )
+    schema = _conversation_task(compile_entries(out), "open")["inputSchema"]
+    validator = Draft202012Validator(schema)
+    payload = _harness_inputs("open")
+    validator.validate(payload)
+    payload["target"]["region"] = "us-west"
+    validator.validate(payload)
+    payload["target"]["extra"] = "no"
+    assert not validator.is_valid(payload)
+
+
+def test_open_without_target_fields_accepts_only_empty_target_object():
+    from jsonschema import Draft202012Validator
+
+    out = put(
+        entries(),
+        BASE + "conversation.yaml",
+        CONVERSATION.replace(", inputs: {target: string}", ""),
+    )
+    schema = _conversation_task(compile_entries(out), "open")["inputSchema"]
+    payload = _harness_inputs("open")
+    payload["target"] = {}
+    Draft202012Validator(schema).validate(payload)
+    payload["target"]["extra"] = "no"
+    assert not Draft202012Validator(schema).is_valid(payload)
+
+
+@pytest.mark.parametrize("operation", ["post", "update"])
+def test_subject_is_strict_and_state_is_opaque(operation):
+    from jsonschema import Draft202012Validator
+
+    schema = _conversation_task(compile_entries(entries()), operation)["inputSchema"]
+    validator = Draft202012Validator(schema)
+    payload = _harness_inputs(operation)
+    validator.validate(payload)
+    payload["subject"]["extra"] = "no"
+    assert not validator.is_valid(payload)
+    del payload["subject"]["extra"]
+    payload["state"] = "not an object"
+    assert not validator.is_valid(payload)
+
+
+def test_invalid_open_target_schema_notation_is_a_diagnostic():
+    out = put(
+        entries(),
+        BASE + "conversation.yaml",
+        CONVERSATION.replace("inputs: {target: string}", "inputs: {target: invalid}"),
+    )
+    with pytest.raises(PluginInvalid, match="E_CONVERSATION_ABI"):
+        compile_entries(out)
+
+
+@pytest.mark.parametrize(
+    "operation,missing",
+    [
+        ("open", "target"),
+        ("post", "subject"),
+        ("post", "state"),
+        ("update", "subject"),
+        ("update", "state"),
+    ],
+)
+def test_conversation_operation_specific_fields_are_required(operation, missing):
+    from jsonschema import Draft202012Validator
+
+    schema = _conversation_task(compile_entries(entries()), operation)["inputSchema"]
+    payload = _harness_inputs(operation)
+    del payload[missing]
+    assert not Draft202012Validator(schema).is_valid(payload)
+
+
+@pytest.mark.parametrize(
+    "bad", [{"required": False}, {"default": "fallback"}, {"pattern": "^wrong$"}]
+)
+def test_explicit_operation_identity_cannot_weaken_or_change_abi(bad):
+    out = entries()
+    tasks = load_yaml(next(e.data.decode() for e in out if e.path == BASE + "tasks.yaml"))
+    tasks["tasks"][0]["inputs"] = {"operationId": {"type": "string", **bad}}
+    out = put(out, BASE + "tasks.yaml", json.dumps(tasks))
+    with pytest.raises(PluginInvalid, match="E_CONVERSATION_ABI"):
+        compile_entries(out)
+
+
+def test_same_task_cannot_bind_incompatible_open_and_post_abis():
+    out = put(
+        entries(),
+        BASE + "conversation.yaml",
+        CONVERSATION.replace("post: {task: post}", "post: {task: open}"),
+    )
+    with pytest.raises(PluginInvalid, match="E_CONVERSATION_ABI"):
+        compile_entries(out)
+
+
+def test_documentation_property_name_is_still_part_of_abi_shape():
+    from copy import deepcopy
+
+    out = put(
+        entries(),
+        BASE + "conversation.yaml",
+        CONVERSATION.replace("inputs: {target: string}", "inputs: {description: string}"),
+    )
+    task = _conversation_task(compile_entries(out), "open")
+    declared = deepcopy(task["inputs"]["target"])
+    declared["schema"]["properties"]["description"] = {"type": "integer"}
+    tasks = load_yaml(next(e.data.decode() for e in out if e.path == BASE + "tasks.yaml"))
+    tasks["tasks"][0]["inputs"] = {"target": declared}
+    out = put(out, BASE + "tasks.yaml", json.dumps(tasks))
+    with pytest.raises(PluginInvalid, match="E_CONVERSATION_ABI"):
+        compile_entries(out)

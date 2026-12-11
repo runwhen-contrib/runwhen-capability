@@ -32,6 +32,7 @@ E_CONVERSATION = "E_CONVERSATION"
 E_CONVERSATION_TASK_UNKNOWN = "E_CONVERSATION_TASK_UNKNOWN"
 E_CONVERSATION_ROUNDTRIP = "E_CONVERSATION_ROUNDTRIP"
 E_CONVERSATION_SCHEMA = "E_CONVERSATION_SCHEMA"
+E_CONVERSATION_ABI = "E_CONVERSATION_ABI"
 _FIELD = re.compile(r"{{ *([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*) *}}")
 
 
@@ -66,6 +67,122 @@ def _document(unit: SkillTree) -> dict:
     if not isinstance(doc, dict):
         raise ValueError("conversation.yaml must be a mapping")
     return doc
+
+
+def _target_schema(binding: dict) -> dict:
+    properties = {}
+    required = []
+    for name, notation in (binding.get("inputs") or {}).items():
+        notation = notation.strip()
+        optional = notation.endswith("?")
+        properties[name] = compile_schema_notation(notation[:-1] if optional else notation)
+        if not optional:
+            required.append(name)
+    schema = {"type": "object", "properties": properties, "additionalProperties": False}
+    if required:
+        schema["required"] = required
+    return schema
+
+
+def _abi_inputs(operation: str, binding: dict) -> dict:
+    message = {
+        "type": "object",
+        "properties": {
+            "text": {"type": "string", "pattern": r"\S"},
+            "kind": {"type": "string", "enum": ["progress", "final"]},
+            "messageId": {"type": "string", "maxLength": 255},
+        },
+        "required": ["text", "kind"],
+        "additionalProperties": False,
+    }
+    inputs = {
+        "message": {"type": "object", "schema": message, "required": True},
+        "operationId": {"type": "string", "pattern": r"[\s\S]", "required": True},
+    }
+    if operation == "open":
+        inputs["target"] = {"type": "object", "schema": _target_schema(binding), "required": True}
+    else:
+        subject = {
+            "type": "object",
+            "properties": {"type": {"type": "string"}, "key": {"type": "string"}},
+            "required": ["type", "key"],
+            "additionalProperties": False,
+        }
+        inputs["subject"] = {"type": "object", "schema": subject, "required": True}
+        inputs["state"] = {
+            "type": "object",
+            "schema": {"type": "object", "additionalProperties": True},
+            "required": True,
+        }
+    return inputs
+
+
+def _without_annotations(value: Any) -> Any:
+    if isinstance(value, list):
+        return [_without_annotations(item) for item in value]
+    if not isinstance(value, dict):
+        return value
+    out = {}
+    for key, item in value.items():
+        if key in ("description", "examples", "title", "$comment", "$schema"):
+            continue
+        if key in ("properties", "patternProperties", "$defs", "definitions"):
+            out[key] = {name: _without_annotations(schema) for name, schema in item.items()}
+        elif key == "required":
+            if item:
+                out[key] = sorted(item)
+        else:
+            out[key] = _without_annotations(item)
+    if out.get("type") == "object":
+        out.setdefault("additionalProperties", True)
+        if out.get("properties") == {}:
+            out.pop("properties")
+    return out
+
+
+def conversation_task_inputs(unit: SkillTree, task: dict, doc: dict | None = None) -> dict | None:
+    """Inject the harness ABI for a bound operation, rejecting conflicting declarations.
+
+    Target fields belong inside open.target; other task knobs belong in settings.
+    Only matching declarations of the reserved envelope fields may document them.
+    """
+    doc = _document(unit) if doc is None else doc
+    expected = None
+    for operation in ("open", "post", "update"):
+        binding = doc.get(operation)
+        if binding is None or binding["task"] != task.get("name"):
+            continue
+        inputs = _abi_inputs(operation, binding)
+        if expected is not None and expected != inputs:
+            raise ValueError(
+                f"task {task.get('name')!r} binds incompatible conversation operations"
+            )
+        expected = inputs
+    if expected is None:
+        return None
+    declared = task.get("inputs") or {}
+    if not isinstance(declared, dict):
+        raise ValueError("conversation task inputs must be a mapping")
+    for name, spec in declared.items():
+        if name not in expected or not isinstance(spec, dict):
+            raise ValueError(f"task input {name!r} is not a reserved conversation ABI field")
+        contract = expected[name]
+        if spec.get("type") != contract["type"] or spec.get("required", True) is not True:
+            raise ValueError(f"task input {name!r} conflicts with the required conversation ABI")
+        for key, value in spec.items():
+            if key in ("type", "required", "description", "examples"):
+                continue
+            if key == "schema":
+                value = _output_schema(unit, spec)
+                _checked_validator(value)
+            if key not in contract or _without_annotations(value) != _without_annotations(
+                contract[key]
+            ):
+                raise ValueError(f"task input {name!r}.{key} conflicts with the conversation ABI")
+        for key in ("description", "examples"):
+            if key in spec:
+                contract[key] = copy.deepcopy(spec[key])
+    return expected
 
 
 def validate_conversations(tree: PluginTree) -> list[Diagnostic]:
@@ -113,6 +230,11 @@ def validate_conversations(tree: PluginTree) -> list[Diagnostic]:
                     E_CONVERSATION_TASK_UNKNOWN,
                     f"{operation} task {doc[operation]['task']!r} is absent from tasks.yaml",
                 )
+        for task in tasks.values():
+            try:
+                conversation_task_inputs(unit, task, doc)
+            except (KeyError, TypeError, ValueError, SchemaError) as exc:
+                bad(E_CONVERSATION_ABI, str(exc), at=unit.base + "tasks.yaml")
         post = tasks.get(doc["post"]["task"])
         if post is not None and (
             post.get("readOnly") is not False

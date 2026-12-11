@@ -20,6 +20,54 @@ inside the braces and dotted paths into nested objects. Expressions and filters
 are refused. Fields must be nonempty strings or numbers; no case folding or
 vendor-specific transformation occurs.
 
+## Runner task ABI
+
+The SDK injects the harness inputs into every bound open/post/update task. Authors
+may omit `tasks.yaml` inputs entirely. The compiled `inputs` and `inputSchema`
+contain the ABI, and both participate in the task hash. A task cannot bind both
+open and post/update because those input envelopes differ; post and update may
+share a task.
+
+Open receives exactly:
+
+```yaml
+target: {channel: C1}
+message: {text: Report ready, kind: final}
+operationId: run/episode/output/0
+```
+
+All three fields are required. `conversation.open.inputs` declares fields **inside
+`target`**, using compact schema notation, for example `inputs: {channel: string,
+region: 'string?'}`. Fields are required unless their notation ends in `?`.
+`target` is a strict object: unknown properties are refused. Without open inputs,
+it accepts only `{}`. `inputs: {target: string}` therefore expects
+`target: {target: value}`; it never declares an additional top-level task input.
+
+Post and update receive exactly:
+
+```yaml
+subject: {type: thread, key: T1/C1/123.456}
+state: {vendor_state: {root_ts: '123.456'}}
+message: {text: Report ready, kind: final, messageId: optional-status-id}
+operationId: run/episode/output/1
+```
+
+All four top-level fields are required. Subject contains required string `type`
+and `key` fields and refuses other properties. State is an opaque object with
+arbitrary properties. Message contains required nonblank string `text` and
+`kind: progress|final`; optional string `messageId` is at most 255 characters.
+Message refuses other properties. Operation identity is a nonempty string.
+Every envelope refuses extra top-level fields.
+
+Explicit `tasks.yaml` declarations may document matching reserved fields. The
+SDK preserves their descriptions and examples while enforcing the ABI's types,
+schemas and required constraints. Optional/defaulted reserved fields, conflicting
+schemas and arbitrary extra task inputs are rejected with `E_CONVERSATION_ABI`.
+Other knobs belong in settings or open's target object. Object declarations can
+use the generated inline schemas or equivalent schemas from local schema files;
+scalar operationId declarations need only `type: string`, with ABI nonemptiness
+still enforced by compilation.
+
 ## Recorded round trips
 
 Every conversation must include at least one direct `tests/roundtrip/*.yaml`:

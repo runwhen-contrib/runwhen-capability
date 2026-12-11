@@ -42,7 +42,7 @@ from ..contracts import TreeEntry, check, load_yaml, permission_hash, schema, ta
 from ..custom.diagnostics import Diagnostic
 from ..custom.schema_notation import compile_schema_notation
 from . import PluginInvalid
-from .conversations import compile_conversations
+from .conversations import compile_conversations, conversation_task_inputs
 from .layout import bound_connector
 from .tree import PluginTree, SkillTree, load_entries
 from .validate import E_PLUGIN_MISSING, validate_tree
@@ -293,6 +293,8 @@ def _compile_tasks(tree: PluginTree, plugin_name: str, skill: SkillTree) -> list
             spec = copy.deepcopy(spec)
             spec["required"] = spec.get("required", "default" not in spec)
             inputs[name] = spec
+        if skill.kind == "conversation":
+            inputs = conversation_task_inputs(skill, task) or inputs
         out["inputs"] = inputs
         out["inputSchema"] = _input_schema(tree, base, inputs)
         out["outputs"], schema_files = _compile_outputs(tree, base, task.get("outputs") or {})
