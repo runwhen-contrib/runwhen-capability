@@ -17,7 +17,9 @@ Agent triggers, event envelopes and agent templates (agent-package INTERFACE 1, 
 
 ### Added
 
-- **Connectionless agent templates and starters**: `params: []` is valid (at most one connection parameter remains allowed). Agent frontmatter accepts up to four strict `{title, hint}` starter cards with nonblank text bounded to 120 and 1000 characters, respectively.
+- **Cross-plugin agent templates**: multiple typed connection slots retain their connector identity. Subscriptions may reference events defined by required plugins when the supplied dependency satisfies its version range; event connectors and match fields are checked per slot. Dependency views preserve compiled event definitions.
+
+- **Connectionless agent templates and starters**: `params: []` is valid; connected templates may declare several typed connection parameters. Agent frontmatter accepts up to four strict `{title, hint}` starter cards with nonblank text bounded to 120 and 1000 characters, respectively.
 
 - **Compiled `events` block** (D165; for papi): `compiled-plugin` gets an optional `events` object, one entry per `events/<folder>/` (both layouts): `{event, tasks, schemas}` = `event.yaml` and `tasks.yaml` parsed, and the folder's `schemas/*.json` parsed, keyed by folder-relative path (`schemas/issue-event.v1.json`). Omitted when there are no event folders, so such plugins compile byte-identically. Event tasks stay in `tasks[]`.
 - **Events (D165)**: `event.schema.json` (`events/<n>/event.yaml`), `runwhen_capability.events` (`EventSpec`, `load_event_dir`, `check_event_tasks`, `EventSpec.from_legacy`, `envelope`), `rwtask validate` checks for `events/<n>/` (`E_EVENT`, `E_EVENT_TASK_UNKNOWN`, `E_EVENT_CONTRACT`, `E_EVENT_SCHEMA_MISSING`), and `event:` (alias `trigger:`) in agent subscriptions. Legacy `triggers` still validate.

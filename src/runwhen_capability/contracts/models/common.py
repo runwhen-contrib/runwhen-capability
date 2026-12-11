@@ -130,7 +130,7 @@ class TaskDir(RootModel[str]):
         ...,
         description="plugin-root folder of a task's tasks.yaml, scripts/ and lib/; omitted for a skill task means skills/<skill>",
         max_length=80,
-        pattern="^(skills|connectors|discovery|events)/[a-z0-9][a-z0-9-]*$",
+        pattern="^(skills|connectors|discovery|events|conversations)/[a-z0-9][a-z0-9-]*$",
     )
 
 

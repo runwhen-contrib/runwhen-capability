@@ -1,0 +1,85 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.runwhen.com/conversation/v1.json",
+  "title": "Conversation",
+  "description": "Flat conversations/<name>/conversation.yaml contract (RB8/CN9).",
+  "type": "object",
+  "properties": {
+    "apiVersion": {
+      "const": "runwhen.com/conversation/v1"
+    },
+    "connector": {
+      "$ref": "https://schemas.runwhen.com/common/v1.json#/$defs/slug"
+    },
+    "subject": {
+      "$ref": "https://schemas.runwhen.com/common/v1.json#/$defs/slug"
+    },
+    "key": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1024
+    },
+    "open": {
+      "$ref": "#/$defs/binding"
+    },
+    "post": {
+      "$ref": "#/$defs/binding"
+    },
+    "update": {
+      "$ref": "#/$defs/binding"
+    },
+    "replies": {
+      "type": "object",
+      "properties": {
+        "event": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        }
+      },
+      "required": [
+        "event"
+      ],
+      "additionalProperties": false
+    },
+    "effects": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 1024
+      },
+      "minItems": 1
+    }
+  },
+  "required": [
+    "apiVersion",
+    "connector",
+    "subject",
+    "key",
+    "open",
+    "post",
+    "effects"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "binding": {
+      "type": "object",
+      "properties": {
+        "task": {
+          "$ref": "https://schemas.runwhen.com/common/v1.json#/$defs/slug"
+        },
+        "inputs": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "task"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

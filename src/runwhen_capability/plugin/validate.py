@@ -152,6 +152,7 @@ from ..contracts.plugin_schema import iter_schema_problems
 from ..custom.diagnostics import Diagnostic
 from ..custom.schema_notation import SchemaNotationError, compile_schema_notation
 from ..events import E_EVENT, EVENT_FILE, EventSpec, load_event_files
+from .conversations import validate_conversations
 from .layout import UNIT_KINDS, bound_connector
 from .semver import satisfies
 from .tree import (
@@ -272,6 +273,7 @@ _PARAM_LEFT = re.compile(r"\{\{\s*params\.[^}]*\}?\}?")
 # What a param is replaced by to validate a template: the connection placeholder is a slug that
 # a subscription's `trigger` must start with; the others fit any scalar position.
 _CONNECTION_PLACEHOLDER = "connection-placeholder"
+_CONNECTION_PROBE = "connection-reference-probe"
 _PARAM_PLACEHOLDER = {"int": "1", "bool": "true"}
 
 
@@ -510,6 +512,7 @@ class _Validator:
         self.check_collection("knowledge", tree.knowledge, "knowledge-frontmatter")
         self.check_rule_budget()
         self.check_events()
+        self.out.extend(validate_conversations(tree))
         self.check_agents()
         self.check_connections()
         return self.out
@@ -1831,10 +1834,10 @@ class _Validator:
                 base + "subscriptions.yaml", agent.files["subscriptions.yaml"], declared
             )
 
-    def check_agent_params(self, file: str, data: bytes | None) -> dict[str, str] | None:
+    def check_agent_params(self, file: str, data: bytes | None) -> dict[str, dict] | None:
         """params.yaml against its schema and the rules it cannot express; the declared
-        `{name: type}`, or None when the file is missing or unreadable (then no `{{params.*}}`
-        reference can be checked)."""
+        `{name: declaration}`, or None when missing or unreadable (then no
+        `{{params.*}}` reference can be checked)."""
         if data is None:
             return None
         try:
@@ -1843,7 +1846,7 @@ class _Validator:
             self.add(E_YAML, file, None, f"not valid YAML 1.2: {exc}")
             return None
         self.schema("agent-template-params", doc, file)
-        declared: dict[str, str] = {}
+        declared: dict[str, dict] = {}
         for i, param in enumerate(_sequence(_mapping(doc).get("params"))):
             param = _mapping(param)
             pname = param.get("name")
@@ -1855,7 +1858,7 @@ class _Validator:
                         _pointer("params", i, "name"),
                         f"duplicate param {pname!r}",
                     )
-                declared[pname] = param.get("type") if isinstance(param.get("type"), str) else ""
+                declared[pname] = param
             self.check_task_ref(
                 E_AGENT_TEMPLATE_REF,
                 file,
@@ -1885,13 +1888,38 @@ class _Validator:
         if local not in known and self.tasks_loaded(local):
             self.add(code, file, where, f"{ref!r} is not a task of this plugin")
 
-    def substitute(self, file: str, text: str, declared: dict[str, str] | None) -> str:
+    def connection_placeholders(
+        self, text: str, declared: dict[str, dict] | None
+    ) -> dict[str, str]:
+        """Short slot identities whose prefix never occurs literally in the authored file."""
+        nonce = 0
+        while (prefix := f"{_CONNECTION_PLACEHOLDER}-{nonce}-") in text:
+            nonce += 1
+        return {
+            name: f"{prefix}{i}"
+            for i, (name, param) in enumerate((declared or {}).items())
+            if param.get("type") == "connection"
+        }
+
+    def substitute(
+        self,
+        file: str,
+        text: str,
+        declared: dict[str, dict] | None,
+        *,
+        connections: dict[str, str] | None = None,
+    ) -> str:
         """`text` with each `{{params.<x>}}` replaced by a placeholder fit for its type; an
         undeclared name is E_AGENT_TEMPLATE_PARAM (when the params are known)."""
 
+        if connections is None:
+            connections = self.connection_placeholders(text, declared)
+
         def fill(match: re.Match) -> str:
-            kind = (declared or {}).get(match.group(1))
-            if declared is not None and kind is None:
+            param = (declared or {}).get(match.group(1))
+            kind = _mapping(param).get("type")
+            kind = kind if isinstance(kind, str) else ""
+            if declared is not None and param is None:
                 self.add(
                     E_AGENT_TEMPLATE_PARAM,
                     file,
@@ -1899,7 +1927,7 @@ class _Validator:
                     f"{{{{params.{match.group(1)}}}}} is not a declared param",
                 )
             if kind == "connection":
-                return _CONNECTION_PLACEHOLDER
+                return connections[match.group(1)]
             return _PARAM_PLACEHOLDER.get(kind or "", "value")
 
         out = _PARAM.sub(fill, text)
@@ -1912,7 +1940,7 @@ class _Validator:
             )
         return out
 
-    def check_agent_md(self, file: str, data: bytes, declared: dict[str, str] | None) -> None:
+    def check_agent_md(self, file: str, data: bytes, declared: dict[str, dict] | None) -> None:
         try:
             text = data.decode("utf-8")
         except UnicodeDecodeError:
@@ -1951,22 +1979,62 @@ class _Validator:
             )
 
     def check_agent_subscriptions(
-        self, file: str, data: bytes, declared: dict[str, str] | None
+        self, file: str, data: bytes, declared: dict[str, dict] | None
     ) -> None:
         try:
-            text = self.substitute(file, data.decode("utf-8"), declared)
+            authored = data.decode("utf-8")
+            placeholders = self.connection_placeholders(authored, declared)
+            text = self.substitute(file, authored, declared)
             doc = load_yaml(text)
+            # A second substitution proves provenance after YAML unescapes scalars:
+            # actual slot references change, while authored literal sentinels do not.
+            probe = load_yaml(
+                self.substitute(
+                    file,
+                    authored,
+                    declared,
+                    connections={name: _CONNECTION_PROBE for name in placeholders},
+                )
+            )
         except (yaml.YAMLError, ValueError, RecursionError) as exc:
             self.add(E_YAML, file, None, f"not valid YAML 1.2: {exc}")
             return
         self.schema("agent-subscriptions", doc, file)
-        triggers = _mapping(self.connector.get("triggers")) if self.connector else {}
-        known = set(triggers) | self.event_names()
-        # The plugin's own events/ events (not legacy triggers): `match` keys are matchFields.
-        match_fields = {
-            spec.name: set(spec.matchFields or {})
+        plugin_name = _mapping(self.plugin).get("name", self.platform)
+        requires = _mapping(_mapping(self.plugin).get("requires"))
+        searched = [plugin_name, *sorted(requires)]
+        # Keep the connector on every event: identical event names in different plugins
+        # must not make a subscription valid for the wrong connection slot.
+        events = [
+            (spec.name, spec.connector.root, set(spec.matchFields or {}))
             for spec in self.event_specs().values()
-            if spec.name not in triggers
+        ]
+        for owner, wanted in requires.items():
+            dependency = self.dependencies.get(owner)
+            if dependency is None or dependency.name != owner:
+                continue
+            try:
+                compatible = satisfies(dependency.version, wanted)
+            except ValueError:
+                compatible = False  # check_dependencies reports the invalid range.
+            if not compatible:
+                continue
+            for block in dependency.events.values():
+                event = _mapping(_mapping(block).get("event"))
+                events.append(
+                    (event.get("name"), event.get("connector"), set(event.get("matchFields") or {}))
+                )
+        connectors = self.tree.connectors or {self.platform: self.connector}
+        legacy = {
+            (connector, name)
+            for connector, definition in connectors.items()
+            for name in _mapping(_mapping(definition).get("triggers"))
+        }
+        slots = {
+            placeholders[name]: param.get("plugin", plugin_name)
+            for name, param in (declared or {}).items()
+            if param.get("type") == "connection"
+            and isinstance(param.get("plugin", plugin_name), str)
         }
         for i, item in enumerate(_sequence(doc)):
             item = _mapping(item)
@@ -1983,23 +2051,37 @@ class _Validator:
                 continue
             where = _pointer(i, key)
             connection, _, trigger_type = ref.partition("/")
-            if connection != _CONNECTION_PLACEHOLDER:
+            probe_items = _sequence(probe)
+            probe_item = _mapping(probe_items[i]) if i < len(probe_items) else {}
+            if (
+                connection not in slots
+                or probe_item.get(key) != f"{_CONNECTION_PROBE}/{trigger_type}"
+            ):
                 self.add(
                     E_AGENT_TEMPLATE_TRIGGER,
                     file,
                     where,
                     f"trigger {ref!r} must be {{{{params.<connection param>}}}}/<trigger type>, "
-                    "with the template's connection param as the connection",
+                    "with a template connection param as the connection",
                 )
-            elif trigger_type not in known:
+                continue
+            connector = slots[connection]
+            matching = [
+                fields
+                for name, binding, fields in events
+                if name == trigger_type and binding == connector
+            ]
+            if not matching and (connector, trigger_type) not in legacy:
                 self.add(
                     E_AGENT_TEMPLATE_TRIGGER,
                     file,
                     where,
-                    f"trigger type {trigger_type!r} is not a trigger or event of this plugin",
+                    f"event {trigger_type!r} for connector {connector!r} was not found in "
+                    f"plugins {searched!r}; required plugin event definitions must be supplied "
+                    "at a compatible version",
                 )
-            elif trigger_type in match_fields:
-                declared_fields = match_fields[trigger_type]
+            elif matching:
+                declared_fields = matching[0]
                 for field in _mapping(item.get("match")):
                     if field not in declared_fields:
                         self.add(

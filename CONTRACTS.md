@@ -650,8 +650,8 @@ inputs/outputs pass, a declared mismatch is an error:
 (a task breaks its source's contract), `E_EVENT_SCHEMA_MISSING` (`payloadSchema` is not a file of
 the folder); `E_EVENT` also when `connector` is not one of the plugin's `connectors/<n>/` folders
 (or, with none, the legacy connector's `platform`) or the event name is taken by another
-`events/<n>/` or a trigger. In an agent template, a `match` key on one of the plugin's own
-`events/<n>/` events must be a declared `matchFields` name (`E_AGENT_TEMPLATE_TRIGGER`).
+`events/<n>/` or a trigger. In an agent template, a `match` key on a local or required plugin's
+`events/<n>/` event must be a declared `matchFields` name (`E_AGENT_TEMPLATE_TRIGGER`).
 `runwhen_capability.events` holds `EventSpec`, `load_event_dir`, `check_event_tasks`,
 `EventSpec.from_legacy` (an `connector.yaml` trigger block as an event; the trigger an `updates`
 names gets `followUps`) and `envelope(spec, ...)`, which builds the D144 envelope with `match`
@@ -699,12 +699,18 @@ INTERFACE 1, 3 and 5 (D143, D144, D147, D149).
 - **Agent files** (`agent-frontmatter`, `agent-subscriptions`, `workspace-trigger` schemas): the
   workspace's `.runwhen/agents/<name>/` and `.runwhen/triggers/<name>.yaml`.
 - **Agent templates**: a plugin may ship `templates/agents/<name>/{agent.md, subscriptions.yaml, params.yaml}`
-  (or legacy `agents/<name>/`). The `agent-template-params` schema allows zero or one
-  `connection` param, with `params: []` for connectionless templates. `rwtask validate` substitutes
-  `{{params.*}}` with placeholders, checks the other two files against their schemas, requires each
-  `trigger:` to be `{{params.<connection param>}}/<type>` of a trigger of the plugin, every
-  `{{params.x}}` to be declared, and the plugin's own tasks in `writes_without_approval`, `filter`,
-  `values_from` and `approvals` to exist (`E_AGENT_TEMPLATE`, `_PARAM`, `_TRIGGER`, `_REF`).
+  (or legacy `agents/<name>/`). The `agent-template-params` schema allows multiple typed
+  `connection` params, with `params: []` for connectionless templates. Each slot has its own
+  `name`, `title` and optional `plugin` connector selector (default: the owning plugin name).
+  `rwtask validate` substitutes `{{params.*}}` with placeholders and checks the other files
+  against their schemas. An `event:` or `trigger:` is `{{params.<connection param>}}/<type>`;
+  the event must belong to this plugin or a plugin in `requires`, and its `connector` must
+  equal the slot's selector. Supply required event definitions with repeatable `--with SPEC`
+  (or a populated lockfile cache); the dependency version must satisfy its required range.
+  Unknown events, missing dependency definitions and wrong connectors report
+  `E_AGENT_TEMPLATE_TRIGGER`, naming the searched plugins. Every `{{params.x}}` must be declared,
+  and the plugin's own tasks in `writes_without_approval`, `filter`, `values_from` and `approvals`
+  must exist (`E_AGENT_TEMPLATE`, `_PARAM`, `_TRIGGER`, `_REF`).
 - **Builtin `webhook` connector** (`contracts/builtin/webhook/`): credential type `webhook/secret`
   (platform-generated), inputs `subjectKeyPath` (required) and the optional `*Path` ones, and one
   `webhook` trigger (hmac-sha256, `X-RW-Signature`) whose `fieldPaths` come from those inputs.
@@ -716,8 +722,8 @@ Both values must contain non-whitespace text; `title` is at most 120 characters 
 at most 1000. `agent-subscriptions` chat entries use `chat: {access: members|admins}`
 (default `members`) and optional `enabled` (the platform defaults to `true`). Retired
 chat `users` and `groups` keys are rejected. A connectionless agent template may declare
-`params: []`; connected templates retain at most one connection parameter, and event
-subscriptions still have to reference that declared connection parameter.
+`params: []`; connected templates may declare several connection parameters, and each event
+subscription references its own declared connection slot.
 
 Current agent frontmatter also preserves the runtime-pinned schema's optional `avatar`
 (string, at most 500 characters), scalar `models.helpers`, and `writes_without_approval`

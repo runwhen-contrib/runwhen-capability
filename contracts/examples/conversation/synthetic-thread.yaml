@@ -1,0 +1,10 @@
+# source: synthetic RB8 recorded conversation contract
+apiVersion: runwhen.com/conversation/v1
+connector: slack
+subject: thread
+key: '{{team}}/{{channel}}/{{root_ts}}'
+open: {task: open, inputs: {channel: string}}
+post: {task: post}
+update: {task: update}
+replies: {event: message.received}
+effects: [Post messages to the configured Slack thread]
