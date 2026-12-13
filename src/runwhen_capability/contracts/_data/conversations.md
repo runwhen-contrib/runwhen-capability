@@ -37,12 +37,14 @@ open:
 The connection's auth method `produces` selects its override, otherwise the
 binding's default applies. Select once before creating the task run and use the
 selected binding's inputs for target validation. Every selected task requires
-exactly the credential that method produces; task credentials are not alternatives.
+exactly the credential that method produces, resolving task defaults and existing
+string/object credential forms; task credentials are not alternatives.
 For every method allowing this conversation, validation requires a usable open
 binding. Reply-capable methods also require usable post and declared update
 bindings. Absent `supports` permits all operations; explicit unrelated supports
 permit none. A post-only method (`conversations/<slug>:post`) uses open only.
 Its open task may omit key outputs: delivery then creates no conversation row.
+Reply-capable open overrides must declare scalar outputs for every key field.
 The default reply contract and its recorded key proof still apply to reply-capable
 methods.
 
@@ -88,7 +90,7 @@ Two other message fields are optional (RB8a):
   The delivery service forwards the original summary field; it never extracts
   one from markdown. It is absent on ordinary say messages and failures.
 - `links`: a strict object permitting only `continue`, an HTTPS URI of at most
-  2048 characters. The delivery service supplies the authorized session link
+  2048 characters with a nonempty authority. The delivery service supplies the authorized session link
   ending in `?continue=1` on external final messages. Never log this URL.
 
 `text` remains the full markdown body. Plugins must post successfully when either

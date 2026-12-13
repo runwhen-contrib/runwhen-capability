@@ -863,3 +863,55 @@ def test_absent_supports_requires_default_auth_method_to_run_open():
     tasks["tasks"][0]["credentials"] = []
     with pytest.raises(PluginInvalid, match="cannot run open"):
         compile_entries(put(out, BASE + "tasks.yaml", json.dumps(tasks)))
+
+
+@pytest.mark.parametrize("form", ["string", "object", "defaults"])
+def test_binding_credentials_accept_existing_task_contract_forms(form):
+    out = credential_entries()
+    tasks = load_yaml(next(e.data.decode() for e in out if e.path == BASE + "tasks.yaml"))
+    for task in tasks["tasks"]:
+        credential = task["credentials"][0]
+        if form == "string":
+            task["credentials"] = credential
+        elif form == "object":
+            task["credentials"] = [{"type": credential}]
+        elif credential == "demo/token":
+            del task["credentials"]
+    if form == "defaults":
+        tasks["defaults"] = {"credentials": "demo/token"}
+    assert compile_entries(put(out, BASE + "tasks.yaml", json.dumps(tasks)))["conversations"][
+        "thread"
+    ]["replyable"]
+
+
+def test_reply_capable_open_override_requires_scalar_key_outputs():
+    out = credential_entries()
+    connector_path = "connectors/demo/connector.yaml"
+    connector = load_yaml(next(e.data.decode() for e in out if e.path == connector_path))
+    connector["authMethods"]["webhook"]["supports"].append("conversations/thread:reply")
+    out = put(out, connector_path, json.dumps(connector))
+    contract = load_yaml(next(e.data.decode() for e in out if e.path == BASE + "conversation.yaml"))
+    for operation in ("post", "update"):
+        contract[operation]["byCredential"] = {"demo/webhook": {"task": "webhook-post"}}
+    out = put(out, BASE + "conversation.yaml", json.dumps(contract))
+    tasks = load_yaml(next(e.data.decode() for e in out if e.path == BASE + "tasks.yaml"))
+    tasks["tasks"].append({**tasks["tasks"][-1], "name": "webhook-post"})
+    out = put(out, BASE + "tasks.yaml", json.dumps(tasks))
+    with pytest.raises(PluginInvalid, match="key field"):
+        compile_entries(out)
+    tasks["tasks"][-2]["outputs"] = {"instance": {"schema": "string"}, "id": {"schema": "string"}}
+    assert compile_entries(put(out, BASE + "tasks.yaml", json.dumps(tasks)))["conversations"][
+        "thread"
+    ]["replyable"]
+
+
+@pytest.mark.parametrize(
+    "url", ["https://", "https:///session?continue=1", "https://?continue=1", "https://#session"]
+)
+def test_continue_link_requires_https_authority(url):
+    from runwhen_capability.contracts import validator_for_plugin_schema
+
+    schema = _conversation_task(compile_entries(entries()), "open")["inputSchema"]
+    payload = _harness_inputs("open")
+    payload["message"]["links"] = {"continue": url}
+    assert list(validator_for_plugin_schema(schema).iter_errors(payload))

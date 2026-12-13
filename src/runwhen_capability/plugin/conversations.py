@@ -98,7 +98,7 @@ def _abi_inputs(operation: str, binding: dict) -> dict:
                     "continue": {
                         "type": "string",
                         "format": "uri",
-                        "pattern": r"^https://",
+                        "pattern": r"^https://[^/?#\s]+(?:[/?#]|$)",
                         "maxLength": 2048,
                     }
                 },
@@ -201,6 +201,31 @@ def conversation_task_inputs(unit: SkillTree, task: dict, doc: dict | None = Non
     return expected
 
 
+def _task_credentials(unit: SkillTree, task: dict) -> list[str]:
+    defaults = (unit.tasks or {}).get("defaults") or {}
+    value = task["credentials"] if "credentials" in task else defaults.get("credentials", [])
+    items = [value] if isinstance(value, str) else value or []
+    return [item if isinstance(item, str) else item.get("type") for item in items]
+
+
+def _open_key_outputs(unit: SkillTree, doc: dict, task: dict) -> str | None:
+    outputs = task.get("outputs") or {}
+    for field in key_fields(doc["key"]):
+        name, _, nested = field.partition(".")
+        if name not in outputs:
+            return f"key field {field!r} is absent from open outputs"
+        output = outputs[name]
+        if "schema" not in output:
+            return f"key field {field!r} has no open output schema"
+        value = _output_schema(unit, output)
+        value = _property_schema(value, nested) if nested else value
+        if value is None:
+            return f"key field {field!r} is absent from open output schema"
+        if not _scalar_schema(value):
+            return f"key field {field!r} is not scalar in open output schema"
+    return None
+
+
 def validate_conversations(tree: PluginTree) -> list[Diagnostic]:
     """Validate definitions, task bindings and every required recorded fixture."""
     problems = []
@@ -256,7 +281,8 @@ def validate_conversations(tree: PluginTree) -> list[Diagnostic]:
                     )
                     continue
                 if credential is not None and (
-                    credential not in credential_types or task.get("credentials") != [credential]
+                    credential not in credential_types
+                    or _task_credentials(unit, task) != [credential]
                 ):
                     bad(
                         E_CONVERSATION,
@@ -292,12 +318,25 @@ def validate_conversations(tree: PluginTree) -> list[Diagnostic]:
                 binding = doc[operation]
                 selected = (binding.get("byCredential") or {}).get(credential, binding)
                 task = tasks.get(selected["task"])
-                if task is not None and task.get("credentials", []) != [credential]:
+                if task is not None and _task_credentials(unit, task) != [credential]:
                     bad(
                         E_CONVERSATION,
                         f"auth method {method_name!r} cannot run {operation} task "
                         f"{selected['task']!r} with {credential!r}",
                     )
+            selected_open = (doc["open"].get("byCredential") or {}).get(credential)
+            if (
+                selected_open is not None
+                and doc.get("replies")
+                and (allowed is None or "reply" in allowed)
+                and selected_open["task"] in tasks
+            ):
+                try:
+                    reason = _open_key_outputs(unit, doc, tasks[selected_open["task"]])
+                    if reason:
+                        bad(E_CONVERSATION, f"auth method {method_name!r} open override: {reason}")
+                except (KeyError, TypeError, ValueError, SchemaError) as exc:
+                    bad(E_CONVERSATION_SCHEMA, f"invalid selected open output schema: {exc}")
         for task in tasks.values():
             try:
                 conversation_task_inputs(unit, task, doc)
@@ -422,26 +461,13 @@ def _replyability(tree: PluginTree, unit: SkillTree, doc: dict) -> str | None:
         return "reply event has no payload schema"
     payload = json.loads(event_unit.files[posixpath.normpath(payload_path)])
     opened = next(task for task in unit.tasks["tasks"] if task["name"] == doc["open"]["task"])
-    outputs = opened.get("outputs") or {}
     for field in key_fields(doc["key"]):
         reply_schema = _property_schema(payload, field)
         if reply_schema is None:
             return f"key field {field!r} is absent from reply payload schema"
         if not _scalar_schema(reply_schema):
             return f"key field {field!r} is not scalar in reply payload schema"
-        name, _, nested = field.partition(".")
-        if name not in outputs:
-            return f"key field {field!r} is absent from open outputs"
-        output = outputs[name]
-        if "schema" not in output:
-            return f"key field {field!r} has no open output schema"
-        value = _output_schema(unit, output)
-        value = _property_schema(value, nested) if nested else value
-        if value is None:
-            return f"key field {field!r} is absent from open output schema"
-        if not _scalar_schema(value):
-            return f"key field {field!r} is not scalar in open output schema"
-    return None
+    return _open_key_outputs(unit, doc, opened)
 
 
 def compile_conversations(tree: PluginTree, plugin_name: str) -> dict:
