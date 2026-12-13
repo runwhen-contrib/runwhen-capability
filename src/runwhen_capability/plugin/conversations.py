@@ -98,7 +98,7 @@ def _abi_inputs(operation: str, binding: dict) -> dict:
                     "continue": {
                         "type": "string",
                         "format": "uri",
-                        "pattern": r"^https://[^/?#\s]+(?:[/?#]|$)",
+                        "pattern": r"^https://(?:[^/?#@\s]+@)?(?:\[[^\]\s]+\]|[^:/?#@\s]+)(?::[0-9]+)?(?:[/?#]|$)",
                         "maxLength": 2048,
                     }
                 },

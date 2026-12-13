@@ -906,7 +906,15 @@ def test_reply_capable_open_override_requires_scalar_key_outputs():
 
 
 @pytest.mark.parametrize(
-    "url", ["https://", "https:///session?continue=1", "https://?continue=1", "https://#session"]
+    "url",
+    [
+        "https://",
+        "https:///session?continue=1",
+        "https://?continue=1",
+        "https://#session",
+        "https://:443/session",
+        "https://user@/session",
+    ],
 )
 def test_continue_link_requires_https_authority(url):
     from runwhen_capability.contracts import validator_for_plugin_schema
