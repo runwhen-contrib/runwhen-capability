@@ -48,6 +48,9 @@ Reply-capable open overrides must declare scalar outputs for every key field.
 The default reply contract and its recorded key proof still apply to reply-capable
 methods.
 
+Scalar key outputs may use underscores (for example `root_ts`); task declarations,
+compiled outputs, leases and result envelopes preserve those names unchanged.
+
 ## Runner task ABI
 
 The SDK injects the harness inputs into every bound open/post/update task. Authors

@@ -453,6 +453,11 @@
       "pattern": "^(workspace|[a-z0-9]+(-[a-z0-9]+)*):[a-z0-9-]+/[a-z0-9_-]+$",
       "maxLength": 255,
       "description": "<plugin>:<skill>/<task> or workspace:<skill>/<task>"
+    },
+    "outputName": {
+      "type": "string",
+      "pattern": "^[a-z][A-Za-z0-9_]*$",
+      "maxLength": 64
     }
   }
 }

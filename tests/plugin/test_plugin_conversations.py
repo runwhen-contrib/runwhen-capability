@@ -923,3 +923,74 @@ def test_continue_link_requires_https_authority(url):
     payload = _harness_inputs("open")
     payload["message"]["links"] = {"continue": url}
     assert list(validator_for_plugin_schema(schema).iter_errors(payload))
+
+
+def test_conversation_snake_case_key_outputs_survive_compilation():
+    from runwhen_capability.contracts.models.compiled_plugin import CompiledPlugin
+    from runwhen_capability.contracts.models.tasks import TasksFile
+
+    out = entries()
+    contract = load_yaml(CONVERSATION)
+    contract["key"] = "{{team}}/{{channel}}/{{root_ts}}"
+    out = put(out, BASE + "conversation.yaml", json.dumps(contract))
+    tasks = load_yaml(next(e.data.decode() for e in out if e.path == BASE + "tasks.yaml"))
+    tasks["tasks"][0]["outputs"] = {
+        name: {"schema": "string"} for name in ("team", "channel", "root_ts")
+    }
+    out = put(out, BASE + "tasks.yaml", json.dumps(tasks))
+    payload = {"team": "T1", "channel": "C1", "root_ts": "123.456"}
+    out = put(
+        out,
+        BASE + "tests/roundtrip/thread.yaml",
+        json.dumps({"open": {"outputs": payload}, "reply": {"payload": payload}}),
+    )
+    out = put(
+        out,
+        "events/widget-changed/schemas/widget.v1.json",
+        json.dumps(
+            {"type": "object", "properties": {name: {"type": "string"} for name in payload}}
+        ),
+    )
+    compiled = compile_entries(out)
+    check("compiled-plugin", compiled)
+    TasksFile.model_validate(tasks)
+    CompiledPlugin.model_validate(compiled)
+    assert compiled["conversations"]["thread"]["replyable"] is True
+    assert "root_ts" in _conversation_task(compiled, "open")["outputs"]
+    # The same scalar names cross the lease and result transport unchanged.
+    from pathlib import Path
+
+    from runwhen_capability.contracts.models.lease import Lease
+    from runwhen_capability.contracts.models.result_envelope import ResultEnvelope
+
+    example = Path(__file__).parents[2] / "contracts/examples/lease/synthetic-rollout-status.yaml"
+    lease = load_yaml(example.read_text())
+    lease["outputs"] = _conversation_task(compiled, "open")["outputs"]
+    check("lease", lease)
+    Lease.model_validate(lease)
+    result = {
+        "status": "ok",
+        "startedAt": "2026-01-01T00:00:00Z",
+        "finishedAt": "2026-01-01T00:00:01Z",
+        "outputs": payload,
+        "errors": [],
+    }
+    check("result-envelope", result)
+    ResultEnvelope.model_validate(result)
+
+
+@pytest.mark.parametrize("name", ["root-ts", "_root_ts", "status", "errors"])
+def test_output_name_relaxation_keeps_other_output_constraints(name):
+    out = entries()
+    tasks = load_yaml(next(e.data.decode() for e in out if e.path == BASE + "tasks.yaml"))
+    tasks["tasks"][1]["outputs"] = {name: {"schema": "string"}}
+    with pytest.raises(PluginInvalid):
+        compile_entries(put(out, BASE + "tasks.yaml", json.dumps(tasks)))
+
+
+def test_output_name_relaxation_does_not_allow_underscores_in_inputs():
+    out = entries()
+    tasks = load_yaml(next(e.data.decode() for e in out if e.path == "skills/demo-ops/tasks.yaml"))
+    tasks["tasks"][0]["inputs"] = {"root_ts": {"type": "string"}}
+    with pytest.raises(PluginInvalid):
+        compile_entries(put(out, "skills/demo-ops/tasks.yaml", json.dumps(tasks)))

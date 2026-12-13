@@ -327,5 +327,5 @@ class Lease(BaseModel):
     code: Code1 | Code
     credentials: list[Credentials | Credentials1]
     limits: Limits
-    outputs: dict[constr(pattern=r"^[a-z][A-Za-z0-9]*$"), Outputs | Outputs7 | Outputs8]
+    outputs: dict[constr(pattern=r"^[a-z][A-Za-z0-9_]*$"), Outputs | Outputs7 | Outputs8]
     inputArtifacts: list[InputArtifact] | None = None

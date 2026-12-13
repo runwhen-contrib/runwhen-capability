@@ -322,7 +322,7 @@
               ]
             },
             "propertyNames": {
-              "pattern": "^[a-z][A-Za-z0-9]*$"
+              "pattern": "^[a-z][A-Za-z0-9_]*$"
             }
           },
           "timeout": {
@@ -927,7 +927,7 @@
             ]
           },
           "propertyNames": {
-            "pattern": "^[a-z][A-Za-z0-9]*$"
+            "pattern": "^[a-z][A-Za-z0-9_]*$"
           }
         },
         "timeout": {

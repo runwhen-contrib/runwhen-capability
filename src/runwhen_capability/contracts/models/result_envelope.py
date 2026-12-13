@@ -55,7 +55,7 @@ class ResultEnvelope(BaseModel):
     startedAt: AwareDatetime
     finishedAt: AwareDatetime
     dryRun: bool | None = None
-    outputs: dict[constr(max_length=64, pattern=r"^[a-z][A-Za-z0-9]*$"), Any]
+    outputs: dict[constr(max_length=64, pattern=r"^[a-z][A-Za-z0-9_]*$"), Any]
     errors: list[error.Error]
     logTail: str | None = Field(None, max_length=65536)
     provenance: Provenance | None = None

@@ -131,7 +131,7 @@ class Task(BaseModel):
     settings: dict[constr(pattern=r"^[a-z][A-Za-z0-9]*$"), common.SettingSpec]
     inputs: dict[constr(pattern=r"^[a-z][A-Za-z0-9]*$"), common.InputSpec]
     inputSchema: dict[str, Any]
-    outputs: dict[constr(pattern=r"^[a-z][A-Za-z0-9]*$"), Outputs | Outputs1 | Outputs2]
+    outputs: dict[constr(pattern=r"^[a-z][A-Za-z0-9_]*$"), Outputs | Outputs1 | Outputs2]
     timeout: common.Duration | None = None
     resources: common.Resources | None = None
     tags: common.Tags
@@ -306,7 +306,7 @@ class CompiledTask(BaseModel):
     settings: dict[constr(pattern=r"^[a-z][A-Za-z0-9]*$"), common.SettingSpec]
     inputs: dict[constr(pattern=r"^[a-z][A-Za-z0-9]*$"), common.InputSpec]
     inputSchema: dict[str, Any]
-    outputs: dict[constr(pattern=r"^[a-z][A-Za-z0-9]*$"), Outputs3 | Outputs4 | Outputs5]
+    outputs: dict[constr(pattern=r"^[a-z][A-Za-z0-9_]*$"), Outputs3 | Outputs4 | Outputs5]
     timeout: common.Duration | None = None
     resources: common.Resources | None = None
     tags: common.Tags

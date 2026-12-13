@@ -355,3 +355,7 @@ class AgentTaskRef(RootModel[str]):
         max_length=255,
         pattern="^(workspace|[a-z0-9]+(-[a-z0-9]+)*):[a-z0-9-]+/[a-z0-9_-]+$",
     )
+
+
+class OutputName(RootModel[str]):
+    root: str = Field(..., max_length=64, pattern="^[a-z][A-Za-z0-9_]*$")
