@@ -12,13 +12,39 @@ folder's `runwhen.com/tasks/v1` document. A binding may describe its target inpu
 with `inputs: {channel: string}`. Effects describe the unapproved posting path
 an administrator enables. All compiled tasks in the folder have
 `role: conversation`, including tasks not directly bound to an operation. The
-`post` binding must name a write task (`readOnly: false`) with a nonempty task
+`post` binding (including its credential overrides) must name a write task (`readOnly: false`) with a nonempty task
 `effects` list, including for post-only conversations.
 
 Keys contain literal text and `{{field}}` placeholders, with optional spaces
 inside the braces and dotted paths into nested objects. Expressions and filters
 are refused. Fields must be nonempty strings or numbers; no case folding or
 vendor-specific transformation occurs.
+
+## Credential selection (CN4a)
+
+Each binding may include `byCredential`, keyed by a credential type declared by
+its own connector. Overrides contain `task` and optional `inputs`, with the same
+meaning as the default binding. Overrides cannot contain further overrides.
+
+```yaml
+open:
+  task: open
+  inputs: {channel: string}
+  byCredential:
+    demo/webhook: {task: open-webhook, inputs: {}}
+```
+
+The connection's auth method `produces` selects its override, otherwise the
+binding's default applies. Select once before creating the task run and use the
+selected binding's inputs for target validation. Every selected task requires
+exactly the credential that method produces; task credentials are not alternatives.
+For every method allowing this conversation, validation requires a usable open
+binding. Reply-capable methods also require usable post and declared update
+bindings. Absent `supports` permits all operations; explicit unrelated supports
+permit none. A post-only method (`conversations/<slug>:post`) uses open only.
+Its open task may omit key outputs: delivery then creates no conversation row.
+The default reply contract and its recorded key proof still apply to reply-capable
+methods.
 
 ## Runner task ABI
 
@@ -56,6 +82,18 @@ All four top-level fields are required. Subject contains required string `type`
 and `key` fields and refuses other properties. State is an opaque object with
 arbitrary properties. Message contains required nonblank string `text` and
 `kind: progress|final`; optional string `messageId` is at most 255 characters.
+Two other message fields are optional (RB8a):
+
+- `summary`: a string of at most 4000 characters, using `deliver_report`'s bound.
+  The delivery service forwards the original summary field; it never extracts
+  one from markdown. It is absent on ordinary say messages and failures.
+- `links`: a strict object permitting only `continue`, an HTTPS URI of at most
+  2048 characters. The delivery service supplies the authorized session link
+  ending in `?continue=1` on external final messages. Never log this URL.
+
+`text` remains the full markdown body. Plugins must post successfully when either
+optional field is absent, must never invent summaries or construct Continue links,
+and must show a supplied Continue link on post-only deliveries.
 Message refuses other properties. Operation identity is a nonempty string.
 Every envelope refuses extra top-level fields.
 
@@ -99,7 +137,19 @@ nonsecret values.
 The optional `conversations` map is keyed by folder slug. Each value contains
 `conversation` (the authored mapping), `replyable` (a derived boolean), and
 `postOnlyReason` when replies cannot be routed. `taskRefs` maps `open`, `post`
-and optional `update` to fully qualified task refs. Task refs use
+and optional `update` to fully qualified default task refs. Optional `byCredential`
+compiles overrides alongside those defaults:
+
+```yaml
+byCredential:
+  demo/webhook:
+    open:
+      taskRef: demo:conversation-thread/open-webhook
+      inputs: {}
+```
+
+The outer keys are credential types, then operation names, with the fully
+qualified `taskRef` and selected target `inputs` (empty when omitted). Task refs use
 `<plugin>:conversation-<slug>/<task>` with `dir: conversations/<slug>`.
 
 Replyability requires a matching event name with the same connector and subject,

@@ -17,6 +17,8 @@ Agent triggers, event envelopes and agent templates (agent-package INTERFACE 1, 
 
 ### Added
 
+- Conversation credential alternatives (`byCredential`) validate each supported auth method and compile selected task refs and target inputs. Conversation messages accept optional bounded `summary` and `links.continue` fields.
+
 - **Cross-plugin agent templates**: multiple typed connection slots retain their connector identity. Subscriptions may reference events defined by required plugins when the supplied dependency satisfies its version range; event connectors and match fields are checked per slot. Dependency views preserve compiled event definitions.
 
 - **Connectionless agent templates and starters**: `params: []` is valid; connected templates may declare several typed connection parameters. Agent frontmatter accepts up to four strict `{title, hint}` starter cards with nonblank text bounded to 120 and 1000 characters, respectively.

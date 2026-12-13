@@ -600,6 +600,78 @@
               "post"
             ],
             "additionalProperties": false
+          },
+          "byCredential": {
+            "type": "object",
+            "propertyNames": {
+              "$ref": "https://schemas.runwhen.com/common/v1.json#/$defs/credentialTypeName"
+            },
+            "additionalProperties": {
+              "type": "object",
+              "properties": {
+                "open": {
+                  "type": "object",
+                  "properties": {
+                    "taskRef": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "inputs": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "taskRef",
+                    "inputs"
+                  ],
+                  "additionalProperties": false
+                },
+                "post": {
+                  "type": "object",
+                  "properties": {
+                    "taskRef": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "inputs": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "taskRef",
+                    "inputs"
+                  ],
+                  "additionalProperties": false
+                },
+                "update": {
+                  "type": "object",
+                  "properties": {
+                    "taskRef": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "inputs": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "taskRef",
+                    "inputs"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "additionalProperties": false
+            }
           }
         },
         "required": [

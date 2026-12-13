@@ -37,6 +37,7 @@ def entries():
             "title": name.title(),
             "description": "Post to the conversation.",
             "script": f"scripts/{name}.py",
+            "credentials": ["demo/token"],
             "readOnly": False,
             "destructive": False,
             "effects": ["Post a message"],
@@ -715,3 +716,150 @@ def test_skill_task_named_roundtrip_is_still_replayed(tmp_path, capsys):
         path.write_bytes(entry.data)
     assert main(["test", "demo-ops", "--plugin-dir", str(tmp_path)]) == 0
     assert "PASS demo-ops/roundtrip/basic" in capsys.readouterr().out
+def credential_entries():
+    out = entries()
+    connector_path = "connectors/demo/connector.yaml"
+    connector = load_yaml(next(e.data.decode() for e in out if e.path == connector_path))
+    connector["credentialTypes"]["demo/webhook"] = {
+        "title": "Webhook",
+        "materialize": {"env": ["DEMO_WEBHOOK"]},
+    }
+    connector["authMethods"]["token"]["supports"] = [
+        "conversations/thread:post",
+        "conversations/thread:reply",
+    ]
+    connector["authMethods"]["webhook"] = {
+        "produces": "demo/webhook",
+        "accepts": ["k8s-secret"],
+        "native": "passthrough",
+        "supports": ["conversations/thread:post"],
+    }
+    out = put(out, connector_path, json.dumps(connector))
+    contract = load_yaml(CONVERSATION)
+    contract["open"]["byCredential"] = {"demo/webhook": {"task": "open-webhook", "inputs": {}}}
+    out = put(out, BASE + "conversation.yaml", json.dumps(contract))
+    tasks = load_yaml(next(e.data.decode() for e in out if e.path == BASE + "tasks.yaml"))
+    for task in tasks["tasks"]:
+        task["credentials"] = ["demo/token"]
+    tasks["tasks"].append(
+        {
+            **tasks["tasks"][0],
+            "name": "open-webhook",
+            "credentials": ["demo/webhook"],
+            "outputs": {},
+        }
+    )
+    return put(out, BASE + "tasks.yaml", json.dumps(tasks))
+
+
+def test_credential_overrides_compile_refs_and_selected_target_abi():
+    from jsonschema import Draft202012Validator
+
+    compiled = compile_entries(credential_entries())
+    entry = compiled["conversations"]["thread"]
+    assert entry["taskRefs"]["open"] == "demo:conversation-thread/open"
+    assert entry["byCredential"]["demo/webhook"]["open"] == {
+        "taskRef": "demo:conversation-thread/open-webhook",
+        "inputs": {},
+    }
+    task = next(
+        t
+        for t in compiled["tasks"]
+        if t["name"] == "open-webhook" and t.get("role") == "conversation"
+    )
+    validator = Draft202012Validator(task["inputSchema"])
+    payload = {**_harness_inputs("open"), "target": {}}
+    validator.validate(payload)
+    payload["target"] = {"target": "C1"}
+    assert list(validator.iter_errors(payload))
+    check("compiled-plugin", compiled)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        "unknown-credential",
+        "wrong-task-credential",
+        "missing-task",
+        "unusable-open",
+        "unusable-post",
+        "unusable-update",
+    ],
+)
+def test_unusable_credential_conversation_bindings_refuse_compile(change):
+    out = credential_entries()
+    contract = load_yaml(next(e.data.decode() for e in out if e.path == BASE + "conversation.yaml"))
+    tasks = load_yaml(next(e.data.decode() for e in out if e.path == BASE + "tasks.yaml"))
+    if change == "unknown-credential":
+        contract["open"]["byCredential"] = {"other/token": {"task": "open-webhook"}}
+    elif change == "missing-task":
+        contract["open"]["byCredential"]["demo/webhook"]["task"] = "absent"
+    elif change == "unusable-open":
+        del contract["open"]["byCredential"]
+    elif change == "wrong-task-credential":
+        tasks["tasks"][-1]["credentials"] = ["demo/token"]
+    else:
+        operation = change.removeprefix("unusable-")
+        next(t for t in tasks["tasks"] if t["name"] == operation)["credentials"] = ["demo/webhook"]
+    out = put(out, BASE + "conversation.yaml", json.dumps(contract))
+    out = put(out, BASE + "tasks.yaml", json.dumps(tasks))
+    with pytest.raises(PluginInvalid, match="E_CONVERSATION"):
+        compile_entries(out)
+
+
+@pytest.mark.parametrize("operation", ["open", "post", "update"])
+def test_message_summary_and_continue_link_are_optional_and_bounded(operation):
+    from runwhen_capability.contracts import validator_for_plugin_schema
+
+    schema = _conversation_task(compile_entries(entries()), operation)["inputSchema"]
+    validator = validator_for_plugin_schema(schema)
+    payload = _harness_inputs(operation)
+    validator.validate(payload)
+    payload["message"].update(
+        summary="Two sentence summary.",
+        links={"continue": "https://example.com/session?continue=1"},
+    )
+    validator.validate(payload)
+    for invalid in (
+        {"summary": "x" * 4001},
+        {"links": {"continue": "http://example.com/session"}},
+        {"links": {"continue": "https://" + "x" * 2048}},
+        {"links": {"other": "https://example.com"}},
+    ):
+        bad = _harness_inputs(operation)
+        bad["message"].update(invalid)
+        assert list(validator.iter_errors(bad))
+
+
+def test_post_and_update_overrides_compile_and_receive_the_subject_abi():
+    from runwhen_capability.contracts import validator_for_plugin_schema
+
+    out = credential_entries()
+    contract = load_yaml(next(e.data.decode() for e in out if e.path == BASE + "conversation.yaml"))
+    for operation in ("post", "update"):
+        contract[operation]["byCredential"] = {"demo/webhook": {"task": "open-webhook"}}
+    # Sharing post/update is legal; sharing their task with open is not.
+    contract["open"]["byCredential"]["demo/webhook"]["task"] = "open"
+    connector_path = "connectors/demo/connector.yaml"
+    connector = load_yaml(next(e.data.decode() for e in out if e.path == connector_path))
+    connector["authMethods"]["webhook"]["supports"] = ["events"]
+    out = put(out, connector_path, json.dumps(connector))
+    out = put(out, BASE + "conversation.yaml", json.dumps(contract))
+    # The open override is still invalid even when its method cannot use this conversation.
+    with pytest.raises(PluginInvalid, match="E_CONVERSATION"):
+        compile_entries(out)
+    del contract["open"]["byCredential"]
+    out = put(out, BASE + "conversation.yaml", json.dumps(contract))
+    compiled = compile_entries(out)
+    for operation in ("post", "update"):
+        selected = compiled["conversations"]["thread"]["byCredential"]["demo/webhook"][operation]
+        task = next(t for t in compiled["tasks"] if t["ref"] == selected["taskRef"])
+        validator_for_plugin_schema(task["inputSchema"]).validate(_harness_inputs(operation))
+
+
+def test_absent_supports_requires_default_auth_method_to_run_open():
+    out = entries()
+    tasks = load_yaml(next(e.data.decode() for e in out if e.path == BASE + "tasks.yaml"))
+    tasks["tasks"][0]["credentials"] = []
+    with pytest.raises(PluginInvalid, match="cannot run open"):
+        compile_entries(put(out, BASE + "tasks.yaml", json.dumps(tasks)))

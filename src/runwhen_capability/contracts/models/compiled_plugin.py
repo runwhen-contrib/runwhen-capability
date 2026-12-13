@@ -200,6 +200,39 @@ class TaskRefs(BaseModel):
     update: str | None = Field(None, min_length=1)
 
 
+class Open(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    taskRef: str = Field(..., min_length=1)
+    inputs: dict[str, str]
+
+
+class Post(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    taskRef: str = Field(..., min_length=1)
+    inputs: dict[str, str]
+
+
+class Update(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    taskRef: str = Field(..., min_length=1)
+    inputs: dict[str, str]
+
+
+class ByCredential(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    open: Open | None = None
+    post: Post | None = None
+    update: Update | None = None
+
+
 class Role2(Enum):
     discovery = "discovery"
     cli = "cli"
@@ -349,16 +382,6 @@ class Agents(BaseModel):
     params: agent_template_params.AgentTemplateParams
 
 
-class Conversations(BaseModel):
-    model_config = ConfigDict(
-        extra="forbid",
-    )
-    conversation: conversation_1.Conversation
-    replyable: bool
-    postOnlyReason: str | None = Field(None, min_length=1)
-    taskRefs: TaskRefs
-
-
 class Connectors(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
@@ -372,6 +395,20 @@ class Connectors(BaseModel):
     permissionSchema: dict[str, Any] | None = None
     facetSchemas: dict[str, dict[str, Any]] | None = None
     principalSchema: dict[str, Any] | None = None
+
+
+class Conversations(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    conversation: conversation_1.Conversation
+    replyable: bool
+    postOnlyReason: str | None = Field(None, min_length=1)
+    taskRefs: TaskRefs
+    byCredential: (
+        dict[constr(pattern=r"^[a-z0-9]+(-[a-z0-9]+)*/[a-z0-9]+(-[a-z0-9]+)*$"), ByCredential]
+        | None
+    ) = None
 
 
 class CompiledPlugin(BaseModel):

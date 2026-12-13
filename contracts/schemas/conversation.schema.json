@@ -74,6 +74,33 @@
           "additionalProperties": {
             "type": "string"
           }
+        },
+        "byCredential": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "https://schemas.runwhen.com/common/v1.json#/$defs/credentialTypeName"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/credentialBinding"
+          }
+        }
+      },
+      "required": [
+        "task"
+      ],
+      "additionalProperties": false
+    },
+    "credentialBinding": {
+      "type": "object",
+      "properties": {
+        "task": {
+          "$ref": "https://schemas.runwhen.com/common/v1.json#/$defs/slug"
+        },
+        "inputs": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
         }
       },
       "required": [

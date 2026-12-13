@@ -91,6 +91,19 @@ def _abi_inputs(operation: str, binding: dict) -> dict:
             "text": {"type": "string", "pattern": r"\S"},
             "kind": {"type": "string", "enum": ["progress", "final"]},
             "messageId": {"type": "string", "maxLength": 255},
+            "summary": {"type": "string", "maxLength": 4000},
+            "links": {
+                "type": "object",
+                "properties": {
+                    "continue": {
+                        "type": "string",
+                        "format": "uri",
+                        "pattern": r"^https://",
+                        "maxLength": 2048,
+                    }
+                },
+                "additionalProperties": False,
+            },
         },
         "required": ["text", "kind"],
         "additionalProperties": False,
@@ -150,14 +163,17 @@ def conversation_task_inputs(unit: SkillTree, task: dict, doc: dict | None = Non
     expected = None
     for operation in ("open", "post", "update"):
         binding = doc.get(operation)
-        if binding is None or binding["task"] != task.get("name"):
+        if binding is None:
             continue
-        inputs = _abi_inputs(operation, binding)
-        if expected is not None and expected != inputs:
-            raise ValueError(
-                f"task {task.get('name')!r} binds incompatible conversation operations"
-            )
-        expected = inputs
+        for selected in (binding, *(binding.get("byCredential") or {}).values()):
+            if selected["task"] != task.get("name"):
+                continue
+            inputs = _abi_inputs(operation, selected)
+            if expected is not None and expected != inputs:
+                raise ValueError(
+                    f"task {task.get('name')!r} binds incompatible conversation operations"
+                )
+            expected = inputs
     if expected is None:
         return None
     declared = task.get("inputs") or {}
@@ -224,25 +240,69 @@ def validate_conversations(tree: PluginTree) -> list[Diagnostic]:
             for task in (task_items if isinstance(task_items, list) else [])
             if isinstance(task, dict)
         }
+        connector = tree.connectors.get(doc["connector"], {})
+        credential_types = connector.get("credentialTypes") or {}
         for operation in ("open", "post", "update"):
-            if operation in doc and doc[operation]["task"] not in tasks:
-                bad(
-                    E_CONVERSATION_TASK_UNKNOWN,
-                    f"{operation} task {doc[operation]['task']!r} is absent from tasks.yaml",
-                )
+            binding = doc.get(operation)
+            if binding is None:
+                continue
+            overrides = binding.get("byCredential") or {}
+            for credential, selected in ((None, binding), *overrides.items()):
+                task = tasks.get(selected["task"])
+                if task is None:
+                    bad(
+                        E_CONVERSATION_TASK_UNKNOWN,
+                        f"{operation} task {selected['task']!r} is absent from tasks.yaml",
+                    )
+                    continue
+                if credential is not None and (
+                    credential not in credential_types or task.get("credentials") != [credential]
+                ):
+                    bad(
+                        E_CONVERSATION,
+                        f"{operation} override {credential!r} must name a declared connector "
+                        "credential and a task requiring only that credential",
+                    )
+                if operation == "post" and (
+                    task.get("readOnly") is not False
+                    or not isinstance(task.get("effects"), list)
+                    or not task["effects"]
+                    or any(not isinstance(e, str) or not e.strip() for e in task["effects"])
+                ):
+                    bad(E_CONVERSATION, "post must bind a write task with nonempty task effects")
+        conversation_support = f"{unit.dir}:"
+        for method_name, method in (connector.get("authMethods") or {}).items():
+            supports = method.get("supports")
+            allowed = (
+                None
+                if supports is None
+                else {
+                    item[len(conversation_support) :]
+                    for item in supports
+                    if item.startswith(conversation_support)
+                }
+            )
+            if allowed is not None and not allowed:
+                continue
+            credential = method["produces"]
+            operations = ["open"]
+            if allowed is None or "reply" in allowed:
+                operations.extend(op for op in ("post", "update") if op in doc)
+            for operation in operations:
+                binding = doc[operation]
+                selected = (binding.get("byCredential") or {}).get(credential, binding)
+                task = tasks.get(selected["task"])
+                if task is not None and task.get("credentials", []) != [credential]:
+                    bad(
+                        E_CONVERSATION,
+                        f"auth method {method_name!r} cannot run {operation} task "
+                        f"{selected['task']!r} with {credential!r}",
+                    )
         for task in tasks.values():
             try:
                 conversation_task_inputs(unit, task, doc)
             except (KeyError, TypeError, ValueError, SchemaError) as exc:
                 bad(E_CONVERSATION_ABI, str(exc), at=unit.base + "tasks.yaml")
-        post = tasks.get(doc["post"]["task"])
-        if post is not None and (
-            post.get("readOnly") is not False
-            or not isinstance(post.get("effects"), list)
-            or not post["effects"]
-            or any(not isinstance(effect, str) or not effect.strip() for effect in post["effects"])
-        ):
-            bad(E_CONVERSATION, "post must bind a write task with nonempty task effects")
         open_validators = {}
         reply_validator = None
         try:
@@ -401,6 +461,15 @@ def compile_conversations(tree: PluginTree, plugin_name: str) -> dict:
                 if operation in doc
             },
         }
+        overrides = {}
+        for operation in ("open", "post", "update"):
+            for credential, binding in (doc.get(operation, {}).get("byCredential") or {}).items():
+                overrides.setdefault(credential, {})[operation] = {
+                    "taskRef": f"{plugin_name}:{unit.name}/{binding['task']}",
+                    "inputs": copy.deepcopy(binding.get("inputs") or {}),
+                }
+        if overrides:
+            entry["byCredential"] = overrides
         if reason is not None:
             entry["postOnlyReason"] = reason
         out[unit.dir.split("/", 1)[1]] = entry
