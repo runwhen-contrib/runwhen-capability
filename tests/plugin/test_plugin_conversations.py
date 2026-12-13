@@ -656,3 +656,62 @@ def test_documentation_property_name_is_still_part_of_abi_shape():
     out = put(out, BASE + "tasks.yaml", json.dumps(tasks))
     with pytest.raises(PluginInvalid, match="E_CONVERSATION_ABI"):
         compile_entries(out)
+
+
+def test_whole_conversation_replays_tasks_without_treating_roundtrip_as_task(tmp_path, capsys):
+    from runwhen_capability.cli import main
+
+    for entry in entries():
+        path = tmp_path / entry.path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(entry.data)
+    scenario = tmp_path / BASE / "tests/post/message.yaml"
+    scenario.parent.mkdir()
+    scenario.write_text(
+        "inputs:\n"
+        "  message: {text: Hello, kind: final}\n"
+        "  operationId: operation-1\n"
+        "  subject: {type: widget, key: demo/123}\n"
+        "  state: {}\n"
+        "expect: {status: ok, errorCodes: []}\n"
+    )
+    assert main(["test", "conversation-thread", "--plugin-dir", str(tmp_path)]) == 0
+    output = capsys.readouterr().out
+    assert "PASS conversation-thread/post/message" in output
+    assert "1 passed, 0 failed" in output
+
+    orphan = tmp_path / BASE / "tests/renamed-task/message.yaml"
+    orphan.parent.mkdir()
+    orphan.write_text(scenario.read_text())
+    assert main(["test", "conversation-thread", "--plugin-dir", str(tmp_path)]) == 1
+    assert "conversation-thread/renamed-task: no such task" in capsys.readouterr().out
+
+
+def test_skill_task_named_roundtrip_is_still_replayed(tmp_path, capsys):
+    from runwhen_capability.cli import main
+
+    out = entries()
+    tasks_path = "skills/demo-ops/tasks.yaml"
+    data = next(entry.data for entry in out if entry.path == tasks_path)
+    tasks = load_yaml(data.decode())
+    tasks["tasks"][0]["name"] = "roundtrip"
+    out = put(out, tasks_path, json.dumps(tasks))
+    out = put(
+        out,
+        "skills/demo-ops/SKILL.md",
+        "---\nname: demo-ops\ndescription: Reports demo status.\n---\nRun roundtrip.\n",
+    )
+    out = put(
+        out, "skills/demo-ops/scripts/status.py", 'def main(ctx):\n    return {"state": "ok"}\n'
+    )
+    out = put(
+        out,
+        "skills/demo-ops/tests/roundtrip/basic.yaml",
+        "expect: {status: ok, outputs: {state: ok}}\n",
+    )
+    for entry in out:
+        path = tmp_path / entry.path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(entry.data)
+    assert main(["test", "demo-ops", "--plugin-dir", str(tmp_path)]) == 0
+    assert "PASS demo-ops/roundtrip/basic" in capsys.readouterr().out

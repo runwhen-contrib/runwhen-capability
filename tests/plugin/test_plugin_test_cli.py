@@ -313,13 +313,14 @@ def test_no_fixtures_is_a_failure_that_says_so(rwtask):
         assert "no fixtures" in out + err
 
 
-def test_a_fixture_directory_for_a_task_that_does_not_exist_fails(rwtask, plugin):
-    stale = plugin / "skills" / "probe" / "tests" / "renamed-task"
+@pytest.mark.parametrize("name", ["renamed-task", "roundtrip"])
+def test_a_fixture_directory_for_a_task_that_does_not_exist_fails(rwtask, plugin, name):
+    stale = plugin / "skills" / "probe" / "tests" / name
     stale.mkdir(parents=True)
     (stale / "a.yaml").write_text("expect: {status: ok}\n")
     code, out, _ = rwtask("probe")
     assert code == 1
-    assert "probe/renamed-task" in out and "no such task" in out
+    assert f"probe/{name}" in out and "no such task" in out
 
 
 def test_an_unknown_skill_or_task_is_a_usage_error(rwtask):
