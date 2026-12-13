@@ -9,6 +9,8 @@ Agent triggers, event envelopes and agent templates (agent-package INTERFACE 1, 
 
 ### Changed
 
+- **BREAKING: conversation operations** require immutable `operationStartedAt` on open, post and update. The compiled ABI enforces an RFC 3339 UTC timestamp ending in `Z`, shared by every retry and used only as a history search bound.
+
 - **BREAKING: agent approval exemptions** use `writes_without_approval` instead of `writes` and `writes_require_approval`; both retired fields are rejected. All other writes require approval. `models.helpers` is one optional model choice, and `avatar` is an optional string (up to 500 characters). Skills remain exclusion-only.
 
 - **Agent chat access** now follows papi: `chat: {access: members|admins}` (default `members`) and optional `enabled`. Retired `users` / `groups` keys are rejected.

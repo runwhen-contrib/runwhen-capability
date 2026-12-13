@@ -111,6 +111,11 @@ def _abi_inputs(operation: str, binding: dict) -> dict:
     inputs = {
         "message": {"type": "object", "schema": message, "required": True},
         "operationId": {"type": "string", "pattern": r"[\s\S]", "required": True},
+        "operationStartedAt": {
+            "type": "datetime",
+            "pattern": r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]+)?Z$",
+            "required": True,
+        },
     }
     if operation == "open":
         inputs["target"] = {"type": "object", "schema": _target_schema(binding), "required": True}

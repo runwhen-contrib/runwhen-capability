@@ -65,9 +65,10 @@ Open receives exactly:
 target: {channel: C1}
 message: {text: Report ready, kind: final}
 operationId: run/episode/output/0
+operationStartedAt: "2026-12-13T14:15:00.123456Z"
 ```
 
-All three fields are required. `conversation.open.inputs` declares fields **inside
+All four fields are required. `conversation.open.inputs` declares fields **inside
 `target`**, using compact schema notation, for example `inputs: {channel: string,
 region: 'string?'}`. Fields are required unless their notation ends in `?`.
 `target` is a strict object: unknown properties are refused. Without open inputs,
@@ -81,9 +82,10 @@ subject: {type: thread, key: T1/C1/123.456}
 state: {vendor_state: {root_ts: '123.456'}}
 message: {text: Report ready, kind: final, messageId: optional-status-id}
 operationId: run/episode/output/1
+operationStartedAt: "2026-12-13T14:15:00.123456Z"
 ```
 
-All four top-level fields are required. Subject contains required string `type`
+All five top-level fields are required. Subject contains required string `type`
 and `key` fields and refuses other properties. State is an opaque object with
 arbitrary properties. Message contains required nonblank string `text` and
 `kind: progress|final`; optional string `messageId` is at most 255 characters.
@@ -102,6 +104,18 @@ and must show a supplied Continue link on post-only deliveries.
 Message refuses other properties. Operation identity is a nonempty string.
 Every envelope refuses extra top-level fields.
 
+`operationStartedAt` is required on every open, post and update (RB8b). It is an
+RFC 3339 UTC timestamp ending in uppercase `Z`, compiled as a `datetime` input
+with a `date-time` format and UTC spelling constraint. The delivery service uses
+the receipt's immutable `created_at`; conversation tests use their test row's
+`created_at`. Every retry of the same operation sends the same value. It is a
+search bound only: keep it out of message text and payload digests. A bounded
+vendor-history search starts five minutes before it, never from `ctx.now()`.
+A match on any page settles a retry; only a complete search can establish that
+nothing was posted. An incomplete search without a match fails closed and
+reports that the message may already exist. Plugins with another reconciliation
+method still accept the field and may ignore it.
+
 Explicit `tasks.yaml` declarations may document matching reserved fields. The
 SDK preserves their descriptions and examples while enforcing the ABI's types,
 schemas and required constraints. Optional/defaulted reserved fields, conflicting
@@ -109,7 +123,9 @@ schemas and arbitrary extra task inputs are rejected with `E_CONVERSATION_ABI`.
 Other knobs belong in settings or open's target object. Object declarations can
 use the generated inline schemas or equivalent schemas from local schema files;
 scalar operationId declarations need only `type: string`, with ABI nonemptiness
-still enforced by compilation.
+still enforced by compilation. Explicit `operationStartedAt` declarations use
+`type: datetime`; compilation enforces the UTC pattern even if it is omitted
+from the declaration.
 
 ## Recorded round trips
 

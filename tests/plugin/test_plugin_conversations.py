@@ -419,6 +419,7 @@ def _harness_inputs(operation):
     payload = {
         "message": {"text": "Report ready", "kind": "final"},
         "operationId": "run/episode/output/0",
+        "operationStartedAt": "2026-12-13T14:15:00.123456Z",
     }
     if operation == "open":
         payload["target"] = {"target": "C1"}
@@ -443,7 +444,7 @@ def test_compiled_conversation_input_schema_accepts_real_harness_envelope(operat
 
 
 @pytest.mark.parametrize("operation", ["open", "post", "update"])
-@pytest.mark.parametrize("missing", ["message", "operationId"])
+@pytest.mark.parametrize("missing", ["message", "operationId", "operationStartedAt"])
 def test_conversation_abi_requires_harness_fields(operation, missing):
     from jsonschema import Draft202012Validator
 
@@ -495,7 +496,7 @@ def test_open_target_schema_is_nested_and_changes_compiled_task_hash():
 
 
 @pytest.mark.parametrize("operation", ["open", "post", "update"])
-@pytest.mark.parametrize("field", ["extra", "message", "operationId"])
+@pytest.mark.parametrize("field", ["extra", "message", "operationId", "operationStartedAt"])
 def test_conflicting_task_inputs_are_rejected_for_reserved_abi(operation, field):
     out = entries()
     tasks = load_yaml(next(e.data.decode() for e in out if e.path == BASE + "tasks.yaml"))
@@ -994,3 +995,44 @@ def test_output_name_relaxation_does_not_allow_underscores_in_inputs():
     tasks["tasks"][0]["inputs"] = {"root_ts": {"type": "string"}}
     with pytest.raises(PluginInvalid):
         compile_entries(put(out, "skills/demo-ops/tasks.yaml", json.dumps(tasks)))
+
+
+@pytest.mark.parametrize("operation", ["open", "post", "update"])
+@pytest.mark.parametrize(
+    "value,valid",
+    [
+        ("2026-12-13T14:15:00Z", True),
+        ("2026-12-13T14:15:00.123456Z", True),
+        ("2026-12-13T14:15:00+00:00", False),
+        ("2026-12-13T14:15:00-05:00", False),
+        ("2026-12-13t14:15:00z", False),
+        ("2026-12-13T14:15:00", False),
+        ("2026-02-30T14:15:00Z", False),
+        ("2026-12-13T24:15:00Z", False),
+        ("2026-12-13T14:15:00Z\n", False),
+        ("", False),
+        (123, False),
+    ],
+)
+def test_operation_start_is_a_required_utc_rfc3339_timestamp(operation, value, valid):
+    from runwhen_capability.contracts import validator_for_plugin_schema
+
+    task = _conversation_task(compile_entries(entries()), operation)
+    assert task["inputs"]["operationStartedAt"]["type"] == "datetime"
+    payload = _harness_inputs(operation)
+    payload["operationStartedAt"] = value
+    assert validator_for_plugin_schema(task["inputSchema"]).is_valid(payload) is valid
+
+
+@pytest.mark.parametrize("operation", ["open", "post", "update"])
+@pytest.mark.parametrize(
+    "bad", [{"required": False}, {"default": "2026-12-13T14:15:00Z"}, {"pattern": "Z$"}]
+)
+def test_operation_start_declaration_cannot_weaken_or_change_abi(operation, bad):
+    out = entries()
+    tasks = load_yaml(next(e.data.decode() for e in out if e.path == BASE + "tasks.yaml"))
+    task = next(task for task in tasks["tasks"] if task["name"] == operation)
+    task["inputs"] = {"operationStartedAt": {"type": "datetime", **bad}}
+    out = put(out, BASE + "tasks.yaml", json.dumps(tasks))
+    with pytest.raises(PluginInvalid, match="E_CONVERSATION_ABI"):
+        compile_entries(out)
