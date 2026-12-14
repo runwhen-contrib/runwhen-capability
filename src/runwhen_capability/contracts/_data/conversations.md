@@ -139,6 +139,39 @@ still enforced by compilation. Explicit `operationStartedAt` declarations use
 `type: datetime`; compilation enforces the UTC pattern even if it is omitted
 from the declaration.
 
+## Harness review metadata
+
+The harness may add three optional message fields on any operation. Agent-facing
+message tools do not set these fields; plugins that do not use them ignore them.
+
+- `outcome`: `success`, `neutral` or `cancelled`, allowed only with `kind: final`.
+  A progress message carrying any outcome is refused by the compiled ABI.
+- `revision`: a string of at most 255 characters identifying the subject version
+  this message concerns. Omission names no revision.
+- `author`: an object with required nonempty string `id` and optional string `name`.
+  No other properties are accepted. The id distinguishes the speaking agent.
+
+A GitHub conversation uses the revision for the Check Run's commit and the author
+id to keep separate sticky comments for separate agents. Its absent outcome is
+neutral; absent revision means sticky text only, with no Check Run. These vendor
+semantics belong to the plugin, while the SDK enforces the envelope types.
+
+## Event-started conversations
+
+`post` and `update` must work with `state: {}`. Derive the destination and any
+required current vendor fields from the subject key and the connection. State is
+only a cache: reject a key outside the connection and cached identity fields that
+disagree with the key. An incoming event can create the conversation without ever
+calling `open`, so an earlier open result cannot be required to post its first reply.
+
+Every replyable conversation must include a recorded successful task scenario at
+`tests/<post-task>/*.yaml` for each bound post task, with explicit `inputs.state: {}`.
+Use the ordinary recorded task format, complete subject/message/operation inputs,
+and `expect.status: ok`. Compilation checks the scenario and required ABI inputs;
+it does not execute scripts or vendor requests. Run `rwtask test` to replay the
+recording and prove the implementation. Missing or malformed evidence fails with
+`E_CONVERSATION_POST_FIXTURE`. Conversations without reply support are exempt.
+
 ## Recorded round trips
 
 Every conversation must include at least one direct `tests/roundtrip/*.yaml`:
@@ -161,8 +194,9 @@ missing recordings and unequal keys prevent validation and compilation.
 Post-only conversations also require recordings proving their key contract.
 
 Unlike ordinary authoring tests, these small recordings remain in the loaded
-plugin and archive so the same gate runs when an archive is loaded. Other tests
-under a conversation folder remain excluded. Recordings must contain sanitized,
+plugin and archive so the same gate runs when an archive is loaded. Conversation task scenario YAML files at `tests/<task>/*.yaml` also remain packaged
+so archive loading can repeat the empty-state post gate. Other conversation test
+files remain excluded. Recordings must contain sanitized,
 nonsecret values.
 
 ## Compiled document

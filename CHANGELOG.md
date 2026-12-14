@@ -9,6 +9,8 @@ Agent triggers, event envelopes and agent templates (agent-package INTERFACE 1, 
 
 ### Changed
 
+- **Conversation replies** must work from the subject key and connection with empty state. Replyable conversations require a successful recorded empty-state post scenario for every listed post task; conversation task scenario YAML files are retained in archives so validation repeats the gate.
+
 - **BREAKING: conversation operations** require immutable `operationStartedAt` on open, post and update. The compiled ABI enforces an RFC 3339 UTC timestamp ending in `Z`, shared by every retry and used only as a history search bound.
 
 - **BREAKING: agent approval exemptions** use `writes_without_approval` instead of `writes` and `writes_require_approval`; both retired fields are rejected. All other writes require approval. `models.helpers` is one optional model choice, and `avatar` is an optional string (up to 500 characters). Skills remain exclusion-only.
@@ -18,6 +20,8 @@ Agent triggers, event envelopes and agent templates (agent-package INTERFACE 1, 
 - **BREAKING: agent model tiers are the platform's** (`models.primary` / `models.helpers`): `chat | reasoning | fast | judge | summarize` replace `fast | standard | deep`. A value that is a single lowercase word (`^[a-z]+$`) must be one of those tiers, else `rwtask validate` reports the new `E_MODEL_TIER` (a model id such as `claude-sonnet-4-5` or `openai/gpt-4.1` still passes). Migrate templates: `standard` -> `chat`, `deep` -> `reasoning`; `fast` is unchanged.
 
 ### Added
+
+- Conversation message envelopes accept optional harness `outcome` (`success`, `neutral`, `cancelled`, final messages only), `revision` (up to 255 characters), and `author` (`id`, optional `name`) fields. The compiled ABI validates these fields on every conversation operation.
 
 - Task output names permit underscores after their initial lowercase letter, including conversation key fields such as `root_ts`, consistently across declarations, compiled tasks, leases, result envelopes and generated models. Other identifier rules are unchanged.
 

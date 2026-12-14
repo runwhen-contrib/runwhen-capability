@@ -33,6 +33,7 @@ E_CONVERSATION_TASK_UNKNOWN = "E_CONVERSATION_TASK_UNKNOWN"
 E_CONVERSATION_ROUNDTRIP = "E_CONVERSATION_ROUNDTRIP"
 E_CONVERSATION_SCHEMA = "E_CONVERSATION_SCHEMA"
 E_CONVERSATION_ABI = "E_CONVERSATION_ABI"
+E_CONVERSATION_POST_FIXTURE = "E_CONVERSATION_POST_FIXTURE"
 _FIELD = re.compile(r"{{ *([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*) *}}")
 
 
@@ -92,6 +93,17 @@ def _abi_inputs(operation: str, binding: dict) -> dict:
             "kind": {"type": "string", "enum": ["progress", "final"]},
             "messageId": {"type": "string", "maxLength": 255},
             "summary": {"type": "string", "maxLength": 4000},
+            "outcome": {"type": "string", "enum": ["success", "neutral", "cancelled"]},
+            "revision": {"type": "string", "maxLength": 255},
+            "author": {
+                "type": "object",
+                "properties": {
+                    "id": {"type": "string", "minLength": 1},
+                    "name": {"type": "string"},
+                },
+                "required": ["id"],
+                "additionalProperties": False,
+            },
             "links": {
                 "type": "object",
                 "properties": {
@@ -107,6 +119,12 @@ def _abi_inputs(operation: str, binding: dict) -> dict:
         },
         "required": ["text", "kind"],
         "additionalProperties": False,
+        "allOf": [
+            {
+                "if": {"properties": {"kind": {"const": "progress"}}, "required": ["kind"]},
+                "then": {"not": {"required": ["outcome"]}},
+            }
+        ],
     }
     inputs = {
         "message": {"type": "object", "schema": message, "required": True},
@@ -260,6 +278,7 @@ def validate_conversations(tree: PluginTree) -> list[Diagnostic]:
         if unit.kind != "conversation":
             continue
         file = unit.base + "conversation.yaml"
+        initial_problems = len(problems)
 
         def bad(code: str, message: str, *, at: str = file) -> None:
             problems.append(Diagnostic(code=code, file=at, message=message))
@@ -422,7 +441,62 @@ def validate_conversations(tree: PluginTree) -> list[Diagnostic]:
                 RecursionError,
             ) as exc:
                 bad(E_CONVERSATION_ROUNDTRIP, str(exc), at=unit.base + path)
+        if len(problems) == initial_problems and _replyability(tree, unit, doc) is None:
+            for binding in doc["post"]:
+                name = binding["task"]
+                if not _has_empty_state_post(unit, doc, tasks[name], binding):
+                    bad(
+                        E_CONVERSATION_POST_FIXTURE,
+                        f"replyable conversation post task {name!r} requires a successful "
+                        f"recorded tests/{name}/*.yaml with inputs.state: {{}}",
+                    )
     return problems
+
+
+def _has_empty_state_post(unit: SkillTree, doc: dict, task: dict, binding: dict) -> bool:
+    from .fixtures import SCENARIO_SCHEMA
+
+    inputs = _abi_inputs("post", binding)
+    schema = {
+        "type": "object",
+        "properties": {
+            name: declaration["schema"]
+            if "schema" in declaration
+            else compile_schema_notation(declaration["type"])
+            for name, declaration in inputs.items()
+        },
+        "required": list(inputs),
+        "additionalProperties": False,
+    }
+    for path, data in unit.files.items():
+        if not (
+            path.startswith(f"tests/{task['name']}/")
+            and path.endswith(".yaml")
+            and len(path.split("/")) == 3
+        ):
+            continue
+        try:
+            recording = load_yaml(data.decode("utf-8"))
+            _checked_validator(SCENARIO_SCHEMA).validate(recording)
+            values = recording.get("inputs", {})
+            if values.get("state") != {} or recording["expect"]["status"] != "ok":
+                continue
+            _checked_validator(schema).validate(values)
+            if values["subject"]["type"] == doc["subject"] and values["subject"]["key"]:
+                return True
+        except (
+            KeyError,
+            TypeError,
+            ValueError,
+            UnicodeError,
+            yaml.YAMLError,
+            ValidationError,
+            SchemaError,
+            Unresolvable,
+            RecursionError,
+        ):
+            continue
+    return False
 
 
 def _checked_validator(schema: Any):
