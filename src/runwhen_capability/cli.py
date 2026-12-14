@@ -1272,6 +1272,7 @@ def _replay_v13(
     import tempfile
 
     from .plugin.fixtures import FixtureError, load_scenario, match_expect, scenario_files
+    from .plugin.layout import task_dir
     from .plugin.run import RunSpec, execute
     from .plugin.shims import ShimSession
 
@@ -1280,9 +1281,15 @@ def _replay_v13(
     if task_name:
         names = [task_name]
     else:
+        # Conversation round-trip proofs are validated while loading the plugin, not task fixtures.
+        conversation = task_dir(next(iter(skill_tasks.values()))).startswith("conversations/")
         # every task with fixtures, plus any fixture directory no task answers to
         on_disk = (
-            sorted(p.name for p in tests_root.iterdir() if p.is_dir())
+            sorted(
+                p.name
+                for p in tests_root.iterdir()
+                if p.is_dir() and not (conversation and p.name == "roundtrip")
+            )
             if tests_root.is_dir()
             else []
         )
