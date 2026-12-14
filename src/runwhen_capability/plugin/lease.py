@@ -822,8 +822,8 @@ def _run_valid_lease(
 
 # -- script auth plans -------------------------------------------------------------------------
 
-#: Reference kinds whose credential is ambient or mounted by the pod: no material is sent.
-_NO_MATERIAL_KINDS = frozenset({"in-cluster-sa", "cloud-identity"})
+#: Reference kinds with no material: ambient identity, pod mounts or explicitly no credential.
+_NO_MATERIAL_KINDS = frozenset({"in-cluster-sa", "cloud-identity", "none"})
 
 
 def _script_plans(lease: dict) -> list[dict]:
@@ -838,7 +838,7 @@ def _script_plans(lease: dict) -> list[dict]:
 def _check_reference_material(plans: Sequence[dict], parsed: _Materialized) -> None:
     """A script plan whose reference is a secret, vault path or file needs the runner's
     `materialized[].reference` for its credential type (invalid_input, before any code is
-    fetched); in-cluster-sa and cloud-identity need none."""
+    fetched); in-cluster-sa, cloud-identity and none need no material."""
     for plan in plans:
         credential_type = plan["credentialType"]
         if (
