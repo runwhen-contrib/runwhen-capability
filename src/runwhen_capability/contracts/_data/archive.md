@@ -45,8 +45,9 @@ bytes for the same version is rejected with `E_VERSION_CONFLICT`; the first arch
 
 Conversation contracts (RB8/CN9) additionally allow flat `conversations/<slug>/`
 with `conversation.yaml`, `tasks.yaml`, `scripts/`, `lib/`, `schemas/` and
-`tests/roundtrip/*.yaml`. Those recorded proofs are included in the archive so
-loading can repeat the required key equality check. Other conversation tests
+`tests/roundtrip/*.yaml` and recorded task scenarios at `tests/<task>/*.yaml`.
+Those recorded proofs are included in the archive so loading can repeat the
+required key equality and empty-state post checks. Other conversation test files
 remain excluded. See [conversations.md](conversations.md).
 
 ## 3. Bytes: how the tar is written

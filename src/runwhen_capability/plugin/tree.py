@@ -236,11 +236,11 @@ def _is_excluded(parts: list[str]) -> bool:
     """A path that is authoring state, not plugin content (archive.md section 2): anything
     under the root `tests/` or `.runwhen/`, or under a skill's `tests/` (recorded fixtures,
     read by `rwtask test` from the plugin directory and never packaged). Conversation
-    round-trip recordings are contract proofs and remain packaged for validation."""
+    round-trip and task recordings are contract proofs and remain packaged for validation."""
     if (
         len(parts) == 5
         and parts[0] == "conversations"
-        and parts[2:4] == ["tests", "roundtrip"]
+        and parts[2] == "tests"
         and parts[4].endswith(".yaml")
     ):
         return False

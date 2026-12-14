@@ -28,6 +28,17 @@ reply:
 """
 
 
+POST_FIXTURE = """inputs:
+  subject: {type: widget, key: demo/123}
+  state: {}
+  message: {text: Reply, kind: final}
+  operationId: example/post
+  operationStartedAt: '2026-12-01T12:00:00Z'
+calls: []
+expect: {status: ok}
+"""
+
+
 def entries():
     out = put(v2_entries(), BASE + "conversation.yaml", CONVERSATION)
     tasks = {"apiVersion": "runwhen.com/tasks/v1", "runtime": "demo@1", "tasks": []}
@@ -48,6 +59,7 @@ def entries():
         out = put(out, BASE + f"scripts/{name}.py", "def main(ctx):\n    return {}\n")
     out = put(out, BASE + "tasks.yaml", json.dumps(tasks))
     out = put(out, BASE + "tests/roundtrip/thread.yaml", FIXTURE)
+    out = put(out, BASE + "tests/post/empty-state.yaml", POST_FIXTURE)
     return put(
         out,
         "events/widget-changed/schemas/widget.v1.json",
@@ -58,6 +70,35 @@ def entries():
             }
         ),
     )
+
+
+@pytest.mark.parametrize(
+    "fixture",
+    [
+        None,
+        POST_FIXTURE.replace("state: {}", "state: {id: '123'}"),
+        POST_FIXTURE.replace("  state: {}\n", ""),
+        POST_FIXTURE.replace("status: ok", "status: failed"),
+        "inputs: {state: {}}",
+        "inputs: [",
+    ],
+)
+def test_replyable_conversation_requires_successful_recorded_empty_state_post(fixture):
+    out = drop(entries(), BASE + "tests/post/empty-state.yaml")
+    if fixture is not None:
+        out = put(out, BASE + "tests/post/empty-state.yaml", fixture)
+    with pytest.raises(PluginInvalid, match="E_CONVERSATION_POST_FIXTURE"):
+        compile_entries(out)
+
+
+def test_nonreplyable_conversation_does_not_require_empty_state_post():
+    out = drop(entries(), BASE + "tests/post/empty-state.yaml")
+    out = put(
+        out,
+        BASE + "conversation.yaml",
+        CONVERSATION.replace("replies: {event: widget.changed}\n", ""),
+    )
+    assert compile_entries(out)["conversations"]["thread"]["replyable"] is False
 
 
 def test_compiles_conversation_and_marks_all_tasks():
@@ -188,6 +229,7 @@ def test_directory_load_keeps_only_recorded_roundtrip_fixtures(tmp_path):
     ignored.write_text("raise RuntimeError('must not execute')\n")
     tree = load_dir(tmp_path)
     assert BASE + "tests/roundtrip/thread.yaml" in tree.files
+    assert BASE + "tests/post/empty-state.yaml" in tree.files
     assert BASE + "tests/test_vendor.py" not in tree.files
     assert compile_tree(tree)["conversations"]["thread"]["replyable"] is True
 
@@ -699,7 +741,7 @@ def test_whole_conversation_replays_tasks_without_treating_roundtrip_as_task(tmp
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(entry.data)
     scenario = tmp_path / BASE / "tests/post/message.yaml"
-    scenario.parent.mkdir()
+    scenario.parent.mkdir(exist_ok=True)
     scenario.write_text(
         "inputs:\n"
         "  message: {text: Hello, kind: final}\n"
@@ -712,7 +754,7 @@ def test_whole_conversation_replays_tasks_without_treating_roundtrip_as_task(tmp
     assert main(["test", "conversation-thread", "--plugin-dir", str(tmp_path)]) == 0
     output = capsys.readouterr().out
     assert "PASS conversation-thread/post/message" in output
-    assert "1 passed, 0 failed" in output
+    assert "2 passed, 0 failed" in output
 
     orphan = tmp_path / BASE / "tests/renamed-task/message.yaml"
     orphan.parent.mkdir()
@@ -886,6 +928,7 @@ def test_post_and_update_lists_compile_and_receive_the_subject_abi():
     tasks = load_yaml(next(e.data.decode() for e in out if e.path == BASE + "tasks.yaml"))
     tasks["tasks"][-1]["outputs"] = tasks["tasks"][0]["outputs"]
     tasks["tasks"].append({**tasks["tasks"][-1], "name": "webhook-post"})
+    out = put(out, BASE + "tests/webhook-post/empty-state.yaml", POST_FIXTURE)
     out = put(out, BASE + "conversation.yaml", json.dumps(contract))
     out = put(out, BASE + "tasks.yaml", json.dumps(tasks))
     compiled = compile_entries(out)
@@ -929,6 +972,7 @@ def test_reply_capable_open_list_requires_scalar_key_outputs():
     out = put(out, BASE + "conversation.yaml", json.dumps(contract))
     tasks = load_yaml(next(e.data.decode() for e in out if e.path == BASE + "tasks.yaml"))
     tasks["tasks"].append({**tasks["tasks"][-1], "name": "webhook-post"})
+    out = put(out, BASE + "tests/webhook-post/empty-state.yaml", POST_FIXTURE)
     out = put(out, BASE + "tasks.yaml", json.dumps(tasks))
     conversation = compile_entries(out)["conversations"]["thread"]
     assert conversation["replyable"] is False
@@ -1132,6 +1176,7 @@ def _two_reply_open_tasks(*, task_defaults=False, second_auth=True):
         {**tasks["tasks"][2], "name": "webhook-update", "credentials": ["demo/webhook"]}
     )
     contract["post"].append({"task": "webhook-post"})
+    out = put(out, BASE + "tests/webhook-post/empty-state.yaml", POST_FIXTURE)
     contract["update"].append({"task": "webhook-update"})
     if task_defaults:
         tasks["defaults"] = {"credentials": "demo/webhook"}
@@ -1211,3 +1256,11 @@ def test_default_credentials_select_every_compiled_operation_task():
         assert selected["taskRef"].endswith(
             "/open-webhook" if operation == "open" else f"/webhook-{operation}"
         )
+
+
+def test_every_bound_post_task_requires_empty_state_proof_with_inherited_credentials():
+    out = _two_reply_open_tasks(task_defaults=True)
+    compile_entries(out)
+    out = drop(out, BASE + "tests/webhook-post/empty-state.yaml")
+    with pytest.raises(PluginInvalid, match="webhook-post.*state"):
+        compile_entries(out)
