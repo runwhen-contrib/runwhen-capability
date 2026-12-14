@@ -1264,3 +1264,49 @@ def test_every_bound_post_task_requires_empty_state_proof_with_inherited_credent
     out = drop(out, BASE + "tests/webhook-post/empty-state.yaml")
     with pytest.raises(PluginInvalid, match="webhook-post.*state"):
         compile_entries(out)
+
+
+@pytest.mark.parametrize("operation", ["open", "post", "update"])
+def test_review_message_fields_are_optional_and_preserved_in_compiled_abi(operation):
+    from runwhen_capability.contracts import validator_for_plugin_schema
+
+    schema = _conversation_task(compile_entries(entries()), operation)["inputSchema"]
+    validator = validator_for_plugin_schema(schema)
+    payload = _harness_inputs(operation)
+    validator.validate(payload)
+    payload["message"].update(
+        outcome="success", revision="a" * 255, author={"id": "review-agent", "name": "Review agent"}
+    )
+    validator.validate(payload)
+    payload["message"]["author"] = {"id": "review-agent"}
+    for outcome in ("success", "neutral", "cancelled"):
+        payload["message"]["outcome"] = outcome
+        validator.validate(payload)
+    payload["message"]["kind"] = "progress"
+    del payload["message"]["outcome"]
+    validator.validate(payload)
+
+
+@pytest.mark.parametrize("operation", ["open", "post", "update"])
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"kind": "progress", "outcome": "success"},
+        {"outcome": "failure"},
+        {"outcome": None},
+        {"revision": "a" * 256},
+        {"revision": 12},
+        {"author": {}},
+        {"author": {"id": ""}},
+        {"author": {"id": 1}},
+        {"author": {"id": "agent", "name": 1}},
+        {"author": {"id": "agent", "extra": "value"}},
+    ],
+)
+def test_review_message_fields_reject_invalid_values(operation, fields):
+    from runwhen_capability.contracts import validator_for_plugin_schema
+
+    schema = _conversation_task(compile_entries(entries()), operation)["inputSchema"]
+    payload = _harness_inputs(operation)
+    payload["message"].update(fields)
+    assert list(validator_for_plugin_schema(schema).iter_errors(payload))

@@ -139,6 +139,23 @@ still enforced by compilation. Explicit `operationStartedAt` declarations use
 `type: datetime`; compilation enforces the UTC pattern even if it is omitted
 from the declaration.
 
+## Harness review metadata
+
+The harness may add three optional message fields on any operation. Agent-facing
+message tools do not set these fields; plugins that do not use them ignore them.
+
+- `outcome`: `success`, `neutral` or `cancelled`, allowed only with `kind: final`.
+  A progress message carrying any outcome is refused by the compiled ABI.
+- `revision`: a string of at most 255 characters identifying the subject version
+  this message concerns. Omission names no revision.
+- `author`: an object with required nonempty string `id` and optional string `name`.
+  No other properties are accepted. The id distinguishes the speaking agent.
+
+A GitHub conversation uses the revision for the Check Run's commit and the author
+id to keep separate sticky comments for separate agents. Its absent outcome is
+neutral; absent revision means sticky text only, with no Check Run. These vendor
+semantics belong to the plugin, while the SDK enforces the envelope types.
+
 ## Event-started conversations
 
 `post` and `update` must work with `state: {}`. Derive the destination and any

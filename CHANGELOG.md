@@ -21,6 +21,8 @@ Agent triggers, event envelopes and agent templates (agent-package INTERFACE 1, 
 
 ### Added
 
+- Conversation message envelopes accept optional harness `outcome` (`success`, `neutral`, `cancelled`, final messages only), `revision` (up to 255 characters), and `author` (`id`, optional `name`) fields. The compiled ABI validates these fields on every conversation operation.
+
 - Task output names permit underscores after their initial lowercase letter, including conversation key fields such as `root_ts`, consistently across declarations, compiled tasks, leases, result envelopes and generated models. Other identifier rules are unchanged.
 
 - **BREAKING: conversation operations** are always nonempty task lists. Each task requires exactly one connector credential type; duplicate tasks/types and partial auth-method availability are rejected. Compiled `operations` carry lists of task refs, credential types and target inputs, replacing default task refs and credential overrides. Auth-method `supports` accepts only discovery and events; `supports: []` permits conversation-only methods. Key outputs and every recorded round-trip proof are checked for every open task with a matching post credential type, including inherited task credentials; send-only opens skip those checks. Conversation messages accept optional bounded `summary` and `links.continue` fields.

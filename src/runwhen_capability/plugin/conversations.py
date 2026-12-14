@@ -93,6 +93,17 @@ def _abi_inputs(operation: str, binding: dict) -> dict:
             "kind": {"type": "string", "enum": ["progress", "final"]},
             "messageId": {"type": "string", "maxLength": 255},
             "summary": {"type": "string", "maxLength": 4000},
+            "outcome": {"type": "string", "enum": ["success", "neutral", "cancelled"]},
+            "revision": {"type": "string", "maxLength": 255},
+            "author": {
+                "type": "object",
+                "properties": {
+                    "id": {"type": "string", "minLength": 1},
+                    "name": {"type": "string"},
+                },
+                "required": ["id"],
+                "additionalProperties": False,
+            },
             "links": {
                 "type": "object",
                 "properties": {
@@ -108,6 +119,12 @@ def _abi_inputs(operation: str, binding: dict) -> dict:
         },
         "required": ["text", "kind"],
         "additionalProperties": False,
+        "allOf": [
+            {
+                "if": {"properties": {"kind": {"const": "progress"}}, "required": ["kind"]},
+                "then": {"not": {"required": ["outcome"]}},
+            }
+        ],
     }
     inputs = {
         "message": {"type": "object", "schema": message, "required": True},
