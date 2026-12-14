@@ -246,7 +246,8 @@
         "vault",
         "file",
         "in-cluster-sa",
-        "cloud-identity"
+        "cloud-identity",
+        "none"
       ]
     },
     "credentialRef": {

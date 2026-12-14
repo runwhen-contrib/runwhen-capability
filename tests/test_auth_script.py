@@ -503,6 +503,29 @@ def test_a_secret_reference_without_material_is_invalid_input(harness, kind):
     assert not harness.marker.exists()
 
 
+def test_a_credential_free_script_plan_runs_without_token_material(harness):
+    script = """import os
+from pathlib import Path
+assert not list(Path(os.environ["RW_AUTH_REF_DIR"]).iterdir())
+Path(os.environ["RW_AUTH_OUT_ENV"]).write_text("GIT_AUTH_METHOD=public\\n")
+"""
+    plan = env_plan(
+        "auth/public.py", archive_info=harness.install({"auth/public.py": script}), inputs={}
+    )
+    plan.update(
+        connection="public-git",
+        authMethod="public",
+        credentialType="git/https-token",
+        reference={"kind": "none"},
+        materialize={"env": ["GIT_AUTH_METHOD", "GIT_TOKEN"], "nonSecret": ["GIT_AUTH_METHOD"]},
+    )
+    envelope = harness.run([plan], names="GIT_AUTH_METHOD,GIT_TOKEN")
+    assert envelope["status"] == "ok", envelope["errors"]
+    assert envelope["outputs"]["report"]["env"] == {"GIT_AUTH_METHOD": "public", "GIT_TOKEN": None}
+    assert harness.marker.read_text() == "ran"
+    harness.assert_clean()
+
+
 @pytest.mark.parametrize("kind", ["cloud-identity", "in-cluster-sa"])
 def test_an_ambient_reference_runs_without_material(harness, tmp_path, kind):
     report = tmp_path / "report"

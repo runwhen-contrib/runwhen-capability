@@ -240,6 +240,7 @@ class CredentialRefKind(Enum):
     file = "file"
     in_cluster_sa = "in-cluster-sa"
     cloud_identity = "cloud-identity"
+    none = "none"
 
 
 class Keys(RootModel[str]):
