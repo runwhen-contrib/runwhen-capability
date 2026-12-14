@@ -1118,3 +1118,96 @@ def test_auth_methods_reject_incomplete_operation_sets(missing):
     out = put(out, BASE + "tasks.yaml", json.dumps(tasks))
     with pytest.raises(PluginInvalid, match="partial operation availability"):
         compile_entries(out)
+
+
+def _two_reply_open_tasks(*, task_defaults=False, second_auth=True):
+    out = credential_entries()
+    contract = load_yaml(next(e.data.decode() for e in out if e.path == BASE + "conversation.yaml"))
+    tasks = load_yaml(next(e.data.decode() for e in out if e.path == BASE + "tasks.yaml"))
+    tasks["tasks"][-1]["outputs"] = tasks["tasks"][0]["outputs"]
+    tasks["tasks"].append(
+        {**tasks["tasks"][1], "name": "webhook-post", "credentials": ["demo/webhook"]}
+    )
+    tasks["tasks"].append(
+        {**tasks["tasks"][2], "name": "webhook-update", "credentials": ["demo/webhook"]}
+    )
+    contract["post"].append({"task": "webhook-post"})
+    contract["update"].append({"task": "webhook-update"})
+    if task_defaults:
+        tasks["defaults"] = {"credentials": "demo/webhook"}
+        for task in tasks["tasks"]:
+            if task["credentials"] == ["demo/webhook"]:
+                del task["credentials"]
+    out = put(out, BASE + "conversation.yaml", json.dumps(contract))
+    out = put(out, BASE + "tasks.yaml", json.dumps(tasks))
+    if not second_auth:
+        path = "connectors/demo/connector.yaml"
+        connector = load_yaml(next(e.data.decode() for e in out if e.path == path))
+        del connector["authMethods"]["webhook"]
+        out = put(out, path, json.dumps(connector))
+    return out
+
+
+@pytest.mark.parametrize("index", [0, 3])
+@pytest.mark.parametrize("task_defaults", [False, True])
+def test_every_reply_open_checks_key_outputs_even_without_auth_method(index, task_defaults):
+    out = _two_reply_open_tasks(task_defaults=task_defaults, second_auth=False)
+    path = BASE + "tasks.yaml"
+    tasks = load_yaml(next(e.data.decode() for e in out if e.path == path))
+    tasks["tasks"][index]["outputs"] = {"instance": {"schema": "string"}}
+    conversation = compile_entries(put(out, path, json.dumps(tasks)))["conversations"]["thread"]
+    assert conversation["replyable"] is False
+    assert "key field 'id'" in conversation["postOnlyReason"]
+
+
+@pytest.mark.parametrize("index", [0, 3])
+@pytest.mark.parametrize("task_defaults", [False, True])
+def test_every_reply_open_validates_recorded_output_evidence(index, task_defaults):
+    out = _two_reply_open_tasks(task_defaults=task_defaults)
+    path = BASE + "tasks.yaml"
+    tasks = load_yaml(next(e.data.decode() for e in out if e.path == path))
+    tasks["tasks"][index]["outputs"] = {
+        "instance": {"schema": "string"},
+        "id": {"schema": "./schemas/recorded-id.v1.json"},
+    }
+    out = put(
+        out,
+        BASE + "schemas/recorded-id.v1.json",
+        json.dumps({"type": "string", "const": "different-id"}),
+    )
+    with pytest.raises(PluginInvalid, match="E_CONVERSATION_ROUNDTRIP") as error:
+        compile_entries(put(out, path, json.dumps(tasks)))
+    assert "E_SCHEMA" not in str(error.value)
+
+
+def test_send_only_open_skips_recorded_output_schema_checks():
+    out = credential_entries()
+    path = BASE + "tasks.yaml"
+    tasks = load_yaml(next(e.data.decode() for e in out if e.path == path))
+    tasks["tasks"][-1]["outputs"] = {"id": {"schema": "./schemas/send-only-id.v1.json"}}
+    out = put(
+        out,
+        BASE + "schemas/send-only-id.v1.json",
+        json.dumps({"type": "string", "const": "not-a-thread-key"}),
+    )
+    contract_path = BASE + "conversation.yaml"
+    contract = load_yaml(next(e.data.decode() for e in out if e.path == contract_path))
+    contract["open"].reverse()
+    out = put(out, contract_path, json.dumps(contract))
+    assert compile_entries(put(out, path, json.dumps(tasks)))["conversations"]["thread"][
+        "replyable"
+    ]
+
+
+def test_default_credentials_select_every_compiled_operation_task():
+    compiled = compile_entries(_two_reply_open_tasks(task_defaults=True))
+    operations = compiled["conversations"]["thread"]["operations"]
+    for operation in ("open", "post", "update"):
+        selected = next(
+            binding
+            for binding in operations[operation]
+            if binding["credentialType"] == "demo/webhook"
+        )
+        assert selected["taskRef"].endswith(
+            "/open-webhook" if operation == "open" else f"/webhook-{operation}"
+        )

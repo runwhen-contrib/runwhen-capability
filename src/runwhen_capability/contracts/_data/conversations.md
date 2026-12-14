@@ -52,8 +52,13 @@ Auth method `supports` controls discovery and events only. Conversation referenc
 are rejected there. An explicit `supports: []` disables discovery and events, so a
 webhook method can remain available solely for send-only conversation delivery.
 A send-only open task may omit key outputs without downgrading full methods.
-Scalar key output checks apply uniformly to all full-method open tasks; missing
-scalar guarantees downgrade replyability, independently of operation availability.
+Key-output and recorded round-trip checks apply to every open task whose resolved
+credential type also has a listed post task, including tasks inheriting
+`defaults.credentials`, regardless of auth-method presence. Every recorded proof
+is validated against each such open task's output schemas; list order never
+selects a default proof target. Send-only open tasks skip these key/output-schema
+checks. Missing scalar key guarantees uniformly downgrade replyability,
+independently of operation availability.
 
 Scalar key outputs may use underscores (for example `root_ts`); task declarations,
 compiled outputs, leases and result envelopes preserve those names unchanged.

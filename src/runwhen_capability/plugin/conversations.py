@@ -213,6 +213,28 @@ def _task_credentials(unit: SkillTree, task: dict) -> list[str]:
     return [item if isinstance(item, str) else item.get("type") for item in items]
 
 
+def _reply_open_tasks(unit: SkillTree, doc: dict) -> list[dict]:
+    """Open tasks whose resolved credential also has a listed post task.
+
+    Proofs apply to every such task, regardless of list order or auth methods.
+    Send-only tasks do not have conversation key outputs to prove.
+    """
+    tasks = {task["name"]: task for task in (unit.tasks or {}).get("tasks", [])}
+    post_types = {
+        credential
+        for binding in doc["post"]
+        if binding["task"] in tasks
+        for credential in _task_credentials(unit, tasks[binding["task"]])
+    }
+    return [
+        tasks[binding["task"]]
+        for binding in doc["open"]
+        if binding["task"] in tasks
+        and len(required := _task_credentials(unit, tasks[binding["task"]])) == 1
+        and required[0] in post_types
+    ]
+
+
 def _open_key_outputs(unit: SkillTree, doc: dict, task: dict) -> str | None:
     outputs = task.get("outputs") or {}
     for field in key_fields(doc["key"]):
@@ -328,17 +350,6 @@ def validate_conversations(tree: PluginTree) -> list[Diagnostic]:
                 continue
             if matched == set(operation_credentials):
                 usable = True
-                if doc.get("replies"):
-                    selected_open = next(
-                        b
-                        for b in doc["open"]
-                        if b["task"] in tasks
-                        and _task_credentials(unit, tasks[b["task"]]) == [credential]
-                    )
-                    try:
-                        _open_key_outputs(unit, doc, tasks[selected_open["task"]])
-                    except (KeyError, TypeError, ValueError, SchemaError) as exc:
-                        bad(E_CONVERSATION_SCHEMA, f"invalid selected open output schema: {exc}")
             elif matched == {"open"} and "post" in operation_credentials:
                 usable = True
             else:
@@ -354,15 +365,18 @@ def validate_conversations(tree: PluginTree) -> list[Diagnostic]:
                 conversation_task_inputs(unit, task, doc)
             except (KeyError, TypeError, ValueError, SchemaError) as exc:
                 bad(E_CONVERSATION_ABI, str(exc), at=unit.base + "tasks.yaml")
-        open_validators = {}
+        open_validators = []
         reply_validator = None
         try:
-            opened_task = tasks.get(doc["open"][0]["task"], {})
-            outputs = opened_task.get("outputs") or {}
-            if isinstance(outputs, dict):
-                for name, output in outputs.items():
-                    if isinstance(output, dict) and "schema" in output:
-                        open_validators[name] = _checked_validator(_output_schema(unit, output))
+            for opened_task in _reply_open_tasks(unit, doc):
+                _open_key_outputs(unit, doc, opened_task)
+                outputs = opened_task.get("outputs") or {}
+                if isinstance(outputs, dict):
+                    for name, output in outputs.items():
+                        if isinstance(output, dict) and "schema" in output:
+                            open_validators.append(
+                                (name, _checked_validator(_output_schema(unit, output)))
+                            )
             event_unit, event = _reply_event(tree, doc)
             if event_unit is not None and event.get("payloadSchema"):
                 payload = json.loads(event_unit.files[posixpath.normpath(event["payloadSchema"])])
@@ -390,7 +404,7 @@ def validate_conversations(tree: PluginTree) -> list[Diagnostic]:
                 reply = recording["reply"]["payload"]
                 if not isinstance(opened, dict) or not isinstance(reply, dict):
                     raise ValueError("open.outputs and reply.payload must be mappings")
-                for name, validator in open_validators.items():
+                for name, validator in open_validators:
                     if name in opened:
                         validator.validate(opened[name])
                 if reply_validator is not None:
@@ -478,27 +492,9 @@ def _replyability(tree: PluginTree, unit: SkillTree, doc: dict) -> str | None:
             return f"key field {field!r} is absent from reply payload schema"
         if not _scalar_schema(reply_schema):
             return f"key field {field!r} is not scalar in reply payload schema"
-    tasks = {task["name"]: task for task in unit.tasks["tasks"]}
-    connector = tree.connectors.get(doc["connector"], {})
-    opened = []
-    for method in (connector.get("authMethods") or {}).values():
-        credential = method["produces"]
-        selected = {
-            operation: next(
-                (
-                    tasks[b["task"]]
-                    for b in bindings
-                    if _task_credentials(unit, tasks[b["task"]]) == [credential]
-                ),
-                None,
-            )
-            for operation, bindings in doc.items()
-            if operation in ("open", "post", "update")
-        }
-        if all(selected.values()):
-            opened.append(selected["open"])
+    opened = _reply_open_tasks(unit, doc)
     if not opened:
-        return "no auth method supports every conversation operation"
+        return "no open task has a matching post credential type"
     for task in opened:
         reason = _open_key_outputs(unit, doc, task)
         if reason:
