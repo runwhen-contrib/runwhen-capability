@@ -119,7 +119,7 @@ no owner scope (D71).
 - `readOnly` is required; `readOnly: false` requires `effects` and `destructive` (D62).
 - An input is **required unless it has a `default` or says `required: false`** (call F3). Settings always have a `default` (call F4).
 - Credentials: a type name, or a list of names and `{type, vars}`; all of a task's credentials must come from connections on one runner (D46). `runwhen/sync` is platform-minted (D44).
-- Output names may not be `status` or `errors`. An output is data (`schema`: a `./schemas/<n>.v<N>.json` file or compact notation), an artifact, or a platform `kind` (`rw.discovery.summary.v1`, `rw.access.v1`, `rw.events.v1`, `rw.filter.v1`, `rw.objects.v1`, `rw.cases.v1`).
+- Output names start with a lowercase letter and then contain letters, digits or underscores (`^[a-z][A-Za-z0-9_]*$`), so scalar conversation key fields such as `root_ts` can pass unchanged from task outputs through leases and result envelopes. Result-envelope output names retain their 64-character bound. Input, setting and other identifier rules are unchanged. Output names may not be `status` or `errors`. An output is data (`schema`: a `./schemas/<n>.v<N>.json` file or compact notation), an artifact, or a platform `kind` (`rw.discovery.summary.v1`, `rw.access.v1`, `rw.events.v1`, `rw.filter.v1`, `rw.objects.v1`, `rw.cases.v1`).
 - `script` is under `scripts/`; Python `main(ctx, **inputs)`, bash via `rw.sh`.
 
 What a script sees (the runner and `rwtask run` set the same names):

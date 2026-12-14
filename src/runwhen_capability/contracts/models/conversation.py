@@ -41,8 +41,8 @@ class Conversation(BaseModel):
     connector: common.Slug
     subject: common.Slug
     key: str = Field(..., max_length=1024, min_length=1)
-    open: Binding
-    post: Binding
-    update: Binding | None = None
+    open: list[Binding] = Field(..., min_length=1)
+    post: list[Binding] = Field(..., min_length=1)
+    update: list[Binding] | None = Field(None, min_length=1)
     replies: Replies | None = None
     effects: list[Effect] = Field(..., min_length=1)

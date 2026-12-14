@@ -61,10 +61,7 @@ class Native(Enum):
 
 
 class Support(RootModel[str]):
-    root: str = Field(
-        ...,
-        pattern="^(?:(?:discovery|events)(?:/[a-z0-9][a-z0-9-]*)?|conversations/[a-z0-9][a-z0-9-]*:(?:open|post|update|reply))$",
-    )
+    root: str = Field(..., pattern="^(?:discovery|events)(?:/[a-z0-9][a-z0-9-]*)?$")
 
 
 class Permissions(BaseModel):

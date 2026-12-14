@@ -91,6 +91,19 @@ def _abi_inputs(operation: str, binding: dict) -> dict:
             "text": {"type": "string", "pattern": r"\S"},
             "kind": {"type": "string", "enum": ["progress", "final"]},
             "messageId": {"type": "string", "maxLength": 255},
+            "summary": {"type": "string", "maxLength": 4000},
+            "links": {
+                "type": "object",
+                "properties": {
+                    "continue": {
+                        "type": "string",
+                        "format": "uri",
+                        "pattern": r"^https://(?:[^/?#@\s]+@)?(?:\[[^\]\s]+\]|[^:/?#@\s]+)(?::[0-9]+)?(?:[/?#]|$)",
+                        "maxLength": 2048,
+                    }
+                },
+                "additionalProperties": False,
+            },
         },
         "required": ["text", "kind"],
         "additionalProperties": False,
@@ -98,6 +111,11 @@ def _abi_inputs(operation: str, binding: dict) -> dict:
     inputs = {
         "message": {"type": "object", "schema": message, "required": True},
         "operationId": {"type": "string", "pattern": r"[\s\S]", "required": True},
+        "operationStartedAt": {
+            "type": "datetime",
+            "pattern": r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]+)?Z$",
+            "required": True,
+        },
     }
     if operation == "open":
         inputs["target"] = {"type": "object", "schema": _target_schema(binding), "required": True}
@@ -150,14 +168,17 @@ def conversation_task_inputs(unit: SkillTree, task: dict, doc: dict | None = Non
     expected = None
     for operation in ("open", "post", "update"):
         binding = doc.get(operation)
-        if binding is None or binding["task"] != task.get("name"):
+        if binding is None:
             continue
-        inputs = _abi_inputs(operation, binding)
-        if expected is not None and expected != inputs:
-            raise ValueError(
-                f"task {task.get('name')!r} binds incompatible conversation operations"
-            )
-        expected = inputs
+        for selected in binding:
+            if selected["task"] != task.get("name"):
+                continue
+            inputs = _abi_inputs(operation, selected)
+            if expected is not None and expected != inputs:
+                raise ValueError(
+                    f"task {task.get('name')!r} binds incompatible conversation operations"
+                )
+            expected = inputs
     if expected is None:
         return None
     declared = task.get("inputs") or {}
@@ -183,6 +204,53 @@ def conversation_task_inputs(unit: SkillTree, task: dict, doc: dict | None = Non
             if key in spec:
                 contract[key] = copy.deepcopy(spec[key])
     return expected
+
+
+def _task_credentials(unit: SkillTree, task: dict) -> list[str]:
+    defaults = (unit.tasks or {}).get("defaults") or {}
+    value = task["credentials"] if "credentials" in task else defaults.get("credentials", [])
+    items = [value] if isinstance(value, str) else value or []
+    return [item if isinstance(item, str) else item.get("type") for item in items]
+
+
+def _reply_open_tasks(unit: SkillTree, doc: dict) -> list[dict]:
+    """Open tasks whose resolved credential also has a listed post task.
+
+    Proofs apply to every such task, regardless of list order or auth methods.
+    Send-only tasks do not have conversation key outputs to prove.
+    """
+    tasks = {task["name"]: task for task in (unit.tasks or {}).get("tasks", [])}
+    post_types = {
+        credential
+        for binding in doc["post"]
+        if binding["task"] in tasks
+        for credential in _task_credentials(unit, tasks[binding["task"]])
+    }
+    return [
+        tasks[binding["task"]]
+        for binding in doc["open"]
+        if binding["task"] in tasks
+        and len(required := _task_credentials(unit, tasks[binding["task"]])) == 1
+        and required[0] in post_types
+    ]
+
+
+def _open_key_outputs(unit: SkillTree, doc: dict, task: dict) -> str | None:
+    outputs = task.get("outputs") or {}
+    for field in key_fields(doc["key"]):
+        name, _, nested = field.partition(".")
+        if name not in outputs:
+            return f"key field {field!r} is absent from open outputs"
+        output = outputs[name]
+        if "schema" not in output:
+            return f"key field {field!r} has no open output schema"
+        value = _output_schema(unit, output)
+        value = _property_schema(value, nested) if nested else value
+        if value is None:
+            return f"key field {field!r} is absent from open output schema"
+        if not _scalar_schema(value):
+            return f"key field {field!r} is not scalar in open output schema"
+    return None
 
 
 def validate_conversations(tree: PluginTree) -> list[Diagnostic]:
@@ -224,34 +292,91 @@ def validate_conversations(tree: PluginTree) -> list[Diagnostic]:
             for task in (task_items if isinstance(task_items, list) else [])
             if isinstance(task, dict)
         }
+        connector = tree.connectors.get(doc["connector"], {})
+        credential_types = connector.get("credentialTypes") or {}
+        operation_credentials = {}
         for operation in ("open", "post", "update"):
-            if operation in doc and doc[operation]["task"] not in tasks:
+            bindings = doc.get(operation)
+            if bindings is None:
+                continue
+            names = set()
+            credentials = set()
+            operation_credentials[operation] = credentials
+            for selected in bindings:
+                name = selected["task"]
+                if name in names:
+                    bad(E_CONVERSATION, f"{operation} task {name!r} is listed twice")
+                names.add(name)
+                task = tasks.get(name)
+                if task is None:
+                    bad(
+                        E_CONVERSATION_TASK_UNKNOWN,
+                        f"{operation} task {name!r} is absent from tasks.yaml",
+                    )
+                    continue
+                required = _task_credentials(unit, task)
+                if len(required) != 1:
+                    bad(
+                        E_CONVERSATION,
+                        f"{operation} task {name!r} must require exactly one credential",
+                    )
+                elif required[0] not in credential_types:
+                    bad(
+                        E_CONVERSATION,
+                        f"{operation} task {name!r} credential {required[0]!r} "
+                        "must be declared by connector",
+                    )
+                else:
+                    if required[0] in credentials:
+                        bad(
+                            E_CONVERSATION,
+                            f"{operation} has duplicate credential type {required[0]!r}",
+                        )
+                    credentials.add(required[0])
+                if operation == "post" and (
+                    task.get("readOnly") is not False
+                    or not isinstance(task.get("effects"), list)
+                    or not task["effects"]
+                    or any(not isinstance(e, str) or not e.strip() for e in task["effects"])
+                ):
+                    bad(E_CONVERSATION, "post must bind a write task with nonempty task effects")
+        usable = False
+        for method_name, method in (connector.get("authMethods") or {}).items():
+            credential = method["produces"]
+            matched = {
+                op for op, credentials in operation_credentials.items() if credential in credentials
+            }
+            if not matched:
+                continue
+            if matched == set(operation_credentials):
+                usable = True
+            elif matched == {"open"} and "post" in operation_credentials:
+                usable = True
+            else:
                 bad(
-                    E_CONVERSATION_TASK_UNKNOWN,
-                    f"{operation} task {doc[operation]['task']!r} is absent from tasks.yaml",
+                    E_CONVERSATION,
+                    f"auth method {method_name!r} has partial operation availability: "
+                    f"{sorted(matched)}",
                 )
+        if not usable:
+            bad(E_CONVERSATION, "at least one auth method must be able to use the conversation")
         for task in tasks.values():
             try:
                 conversation_task_inputs(unit, task, doc)
             except (KeyError, TypeError, ValueError, SchemaError) as exc:
                 bad(E_CONVERSATION_ABI, str(exc), at=unit.base + "tasks.yaml")
-        post = tasks.get(doc["post"]["task"])
-        if post is not None and (
-            post.get("readOnly") is not False
-            or not isinstance(post.get("effects"), list)
-            or not post["effects"]
-            or any(not isinstance(effect, str) or not effect.strip() for effect in post["effects"])
-        ):
-            bad(E_CONVERSATION, "post must bind a write task with nonempty task effects")
-        open_validators = {}
+        open_validators = []
         reply_validator = None
         try:
-            opened_task = tasks.get(doc["open"]["task"], {})
-            outputs = opened_task.get("outputs") or {}
-            if isinstance(outputs, dict):
-                for name, output in outputs.items():
-                    if isinstance(output, dict) and "schema" in output:
-                        open_validators[name] = _checked_validator(_output_schema(unit, output))
+            for opened_task in _reply_open_tasks(unit, doc):
+                _open_key_outputs(unit, doc, opened_task)
+                outputs = opened_task.get("outputs") or {}
+                if isinstance(outputs, dict):
+                    for name, output in outputs.items():
+                        if isinstance(output, dict) and "schema" in output:
+                            open_validators.append(
+                                (name, _checked_validator(_output_schema(unit, output)))
+                            )
             event_unit, event = _reply_event(tree, doc)
             if event_unit is not None and event.get("payloadSchema"):
                 payload = json.loads(event_unit.files[posixpath.normpath(event["payloadSchema"])])
@@ -279,7 +404,7 @@ def validate_conversations(tree: PluginTree) -> list[Diagnostic]:
                 reply = recording["reply"]["payload"]
                 if not isinstance(opened, dict) or not isinstance(reply, dict):
                     raise ValueError("open.outputs and reply.payload must be mappings")
-                for name, validator in open_validators.items():
+                for name, validator in open_validators:
                     if name in opened:
                         validator.validate(opened[name])
                 if reply_validator is not None:
@@ -361,26 +486,19 @@ def _replyability(tree: PluginTree, unit: SkillTree, doc: dict) -> str | None:
     if not payload_path:
         return "reply event has no payload schema"
     payload = json.loads(event_unit.files[posixpath.normpath(payload_path)])
-    opened = next(task for task in unit.tasks["tasks"] if task["name"] == doc["open"]["task"])
-    outputs = opened.get("outputs") or {}
     for field in key_fields(doc["key"]):
         reply_schema = _property_schema(payload, field)
         if reply_schema is None:
             return f"key field {field!r} is absent from reply payload schema"
         if not _scalar_schema(reply_schema):
             return f"key field {field!r} is not scalar in reply payload schema"
-        name, _, nested = field.partition(".")
-        if name not in outputs:
-            return f"key field {field!r} is absent from open outputs"
-        output = outputs[name]
-        if "schema" not in output:
-            return f"key field {field!r} has no open output schema"
-        value = _output_schema(unit, output)
-        value = _property_schema(value, nested) if nested else value
-        if value is None:
-            return f"key field {field!r} is absent from open output schema"
-        if not _scalar_schema(value):
-            return f"key field {field!r} is not scalar in open output schema"
+    opened = _reply_open_tasks(unit, doc)
+    if not opened:
+        return "no open task has a matching post credential type"
+    for task in opened:
+        reason = _open_key_outputs(unit, doc, task)
+        if reason:
+            return reason
     return None
 
 
@@ -395,8 +513,22 @@ def compile_conversations(tree: PluginTree, plugin_name: str) -> dict:
         entry = {
             "conversation": copy.deepcopy(doc),
             "replyable": reason is None,
-            "taskRefs": {
-                operation: f"{plugin_name}:{unit.name}/{doc[operation]['task']}"
+            "operations": {
+                operation: [
+                    {
+                        "taskRef": f"{plugin_name}:{unit.name}/{binding['task']}",
+                        "credentialType": _task_credentials(
+                            unit,
+                            next(
+                                task
+                                for task in unit.tasks["tasks"]
+                                if task["name"] == binding["task"]
+                            ),
+                        )[0],
+                        "inputs": copy.deepcopy(binding.get("inputs") or {}),
+                    }
+                    for binding in doc[operation]
+                ]
                 for operation in ("open", "post", "update")
                 if operation in doc
             },

@@ -11,14 +11,57 @@ and `replies: {event: <event name>}` are optional. Task bindings name tasks in t
 folder's `runwhen.com/tasks/v1` document. A binding may describe its target inputs
 with `inputs: {channel: string}`. Effects describe the unapproved posting path
 an administrator enables. All compiled tasks in the folder have
-`role: conversation`, including tasks not directly bound to an operation. The
-`post` binding must name a write task (`readOnly: false`) with a nonempty task
+`role: conversation`, including tasks not directly bound to an operation. Every
+`post` list entry must name a write task (`readOnly: false`) with a nonempty task
 `effects` list, including for post-only conversations.
 
 Keys contain literal text and `{{field}}` placeholders, with optional spaces
 inside the braces and dotted paths into nested objects. Expressions and filters
 are refused. Fields must be nonempty strings or numbers; no case folding or
 vendor-specific transformation occurs.
+
+## Credential selection
+
+`open`, `post` and optional `update` are nonempty lists. Each entry contains `task`
+and optional target `inputs`. The task's own `credentials` is the only declaration
+of which credential type it serves, resolving task defaults and existing string
+and object credential forms. Every listed task requires exactly one credential
+type declared by the conversation's connector. Listing a task twice or listing
+two tasks with the same credential type for one operation is invalid.
+
+```yaml
+open:
+  - task: open
+    inputs: {channel: string}
+  - task: open-webhook
+post:
+  - task: post
+update:
+  - task: update
+```
+
+The connection's auth method `produces` selects the one listed task requiring that
+type before a task run is created; its inputs validate the target. There is no
+default or fallback. For each auth method, matching every declared operation
+provides the full conversation; matching only `open` when `post` is declared is
+send only (no replies and no conversation row); matching nothing does not offer
+the conversation. Every other partial match is invalid. At least one auth method
+must be able to use the conversation.
+
+Auth method `supports` controls discovery and events only. Conversation references
+are rejected there. An explicit `supports: []` disables discovery and events, so a
+webhook method can remain available solely for send-only conversation delivery.
+A send-only open task may omit key outputs without downgrading full methods.
+Key-output and recorded round-trip checks apply to every open task whose resolved
+credential type also has a listed post task, including tasks inheriting
+`defaults.credentials`, regardless of auth-method presence. Every recorded proof
+is validated against each such open task's output schemas; list order never
+selects a default proof target. Send-only open tasks skip these key/output-schema
+checks. Missing scalar key guarantees uniformly downgrade replyability,
+independently of operation availability.
+
+Scalar key outputs may use underscores (for example `root_ts`); task declarations,
+compiled outputs, leases and result envelopes preserve those names unchanged.
 
 ## Runner task ABI
 
@@ -34,9 +77,10 @@ Open receives exactly:
 target: {channel: C1}
 message: {text: Report ready, kind: final}
 operationId: run/episode/output/0
+operationStartedAt: "2026-12-13T14:15:00.123456Z"
 ```
 
-All three fields are required. `conversation.open.inputs` declares fields **inside
+All four fields are required. `conversation.open.inputs` declares fields **inside
 `target`**, using compact schema notation, for example `inputs: {channel: string,
 region: 'string?'}`. Fields are required unless their notation ends in `?`.
 `target` is a strict object: unknown properties are refused. Without open inputs,
@@ -50,14 +94,39 @@ subject: {type: thread, key: T1/C1/123.456}
 state: {vendor_state: {root_ts: '123.456'}}
 message: {text: Report ready, kind: final, messageId: optional-status-id}
 operationId: run/episode/output/1
+operationStartedAt: "2026-12-13T14:15:00.123456Z"
 ```
 
-All four top-level fields are required. Subject contains required string `type`
+All five top-level fields are required. Subject contains required string `type`
 and `key` fields and refuses other properties. State is an opaque object with
 arbitrary properties. Message contains required nonblank string `text` and
 `kind: progress|final`; optional string `messageId` is at most 255 characters.
+Two other message fields are optional (RB8a):
+
+- `summary`: a string of at most 4000 characters, using `deliver_report`'s bound.
+  The delivery service forwards the original summary field; it never extracts
+  one from markdown. It is absent on ordinary say messages and failures.
+- `links`: a strict object permitting only `continue`, an HTTPS URI of at most
+  2048 characters with a nonempty authority. The delivery service supplies the authorized session link
+  ending in `?continue=1` on external final messages. Never log this URL.
+
+`text` remains the full markdown body. Plugins must post successfully when either
+optional field is absent, must never invent summaries or construct Continue links,
+and must show a supplied Continue link on post-only deliveries.
 Message refuses other properties. Operation identity is a nonempty string.
 Every envelope refuses extra top-level fields.
+
+`operationStartedAt` is required on every open, post and update (RB8b). It is an
+RFC 3339 UTC timestamp ending in uppercase `Z`, compiled as a `datetime` input
+with a `date-time` format and UTC spelling constraint. The delivery service uses
+the receipt's immutable `created_at`; conversation tests use their test row's
+`created_at`. Every retry of the same operation sends the same value. It is a
+search bound only: keep it out of message text and payload digests. A bounded
+vendor-history search starts five minutes before it, never from `ctx.now()`.
+A match on any page settles a retry; only a complete search can establish that
+nothing was posted. An incomplete search without a match fails closed and
+reports that the message may already exist. Plugins with another reconciliation
+method still accept the field and may ignore it.
 
 Explicit `tasks.yaml` declarations may document matching reserved fields. The
 SDK preserves their descriptions and examples while enforcing the ABI's types,
@@ -66,7 +135,9 @@ schemas and arbitrary extra task inputs are rejected with `E_CONVERSATION_ABI`.
 Other knobs belong in settings or open's target object. Object declarations can
 use the generated inline schemas or equivalent schemas from local schema files;
 scalar operationId declarations need only `type: string`, with ABI nonemptiness
-still enforced by compilation.
+still enforced by compilation. Explicit `operationStartedAt` declarations use
+`type: datetime`; compilation enforces the UTC pattern even if it is omitted
+from the declaration.
 
 ## Recorded round trips
 
@@ -98,8 +169,26 @@ nonsecret values.
 
 The optional `conversations` map is keyed by folder slug. Each value contains
 `conversation` (the authored mapping), `replyable` (a derived boolean), and
-`postOnlyReason` when replies cannot be routed. `taskRefs` maps `open`, `post`
-and optional `update` to fully qualified task refs. Task refs use
+`postOnlyReason` when replies cannot be routed. `operations` maps `open`, `post`
+and optional `update` to nonempty lists:
+
+```yaml
+operations:
+  open:
+    - taskRef: demo:conversation-thread/open
+      credentialType: demo/token
+      inputs: {channel: string}
+    - taskRef: demo:conversation-thread/open-webhook
+      credentialType: demo/webhook
+      inputs: {}
+  post:
+    - taskRef: demo:conversation-thread/post
+      credentialType: demo/token
+      inputs: {}
+```
+
+Each item contains a fully qualified `taskRef`, the task's sole `credentialType`,
+and target `inputs` (empty when omitted). Task refs use
 `<plugin>:conversation-<slug>/<task>` with `dir: conversations/<slug>`.
 
 Replyability requires a matching event name with the same connector and subject,

@@ -57,3 +57,42 @@ def test_lease_output_kinds_equal_compiled_plugin_output_kinds():
     assert len(compiled) == 1, "compiled-plugin output kind enums disagree with each other"
     assert lease, "no output kind enum found in lease.schema.json"
     assert set(lease) == compiled
+
+
+def test_snake_case_output_names_survive_lease_and_result_contracts_and_models():
+    from runwhen_capability.contracts.models.lease import Lease
+    from runwhen_capability.contracts.models.result_envelope import ResultEnvelope
+
+    lease = _lease(
+        {
+            "root_ts": {"jsonSchema": {"type": "string"}},
+            "rootTs": {"jsonSchema": {"type": "string"}},
+        }
+    )
+    check("lease", lease)
+    Lease.model_validate(lease)
+    result = {
+        "status": "ok",
+        "startedAt": "2026-01-01T00:00:00Z",
+        "finishedAt": "2026-01-01T00:00:01Z",
+        "outputs": {"root_ts": "123.456", "rootTs": "123.456"},
+        "errors": [],
+    }
+    check("result-envelope", result)
+    ResultEnvelope.model_validate(result)
+    for bad_name in ("root-ts", "_root_ts"):
+        invalid_lease = _lease({bad_name: {"jsonSchema": {"type": "string"}}})
+        assert validate("lease", invalid_lease)
+        result["outputs"] = {bad_name: "123.456"}
+        assert validate("result-envelope", result)
+
+
+def test_result_output_names_keep_the_existing_length_limit():
+    result = {
+        "status": "ok",
+        "startedAt": "2026-01-01T00:00:00Z",
+        "finishedAt": "2026-01-01T00:00:01Z",
+        "outputs": {"r" * 65: "value"},
+        "errors": [],
+    }
+    assert validate("result-envelope", result)

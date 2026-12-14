@@ -131,7 +131,7 @@ class Task(BaseModel):
     settings: dict[constr(pattern=r"^[a-z][A-Za-z0-9]*$"), common.SettingSpec]
     inputs: dict[constr(pattern=r"^[a-z][A-Za-z0-9]*$"), common.InputSpec]
     inputSchema: dict[str, Any]
-    outputs: dict[constr(pattern=r"^[a-z][A-Za-z0-9]*$"), Outputs | Outputs1 | Outputs2]
+    outputs: dict[constr(pattern=r"^[a-z][A-Za-z0-9_]*$"), Outputs | Outputs1 | Outputs2]
     timeout: common.Duration | None = None
     resources: common.Resources | None = None
     tags: common.Tags
@@ -191,13 +191,40 @@ class Files(BaseModel):
     params_yaml: str = Field(..., alias="params.yaml")
 
 
-class TaskRefs(BaseModel):
+class OpenItem(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
     )
-    open: str = Field(..., min_length=1)
-    post: str = Field(..., min_length=1)
-    update: str | None = Field(None, min_length=1)
+    taskRef: str = Field(..., min_length=1)
+    credentialType: common.CredentialTypeName
+    inputs: dict[str, str]
+
+
+class PostItem(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    taskRef: str = Field(..., min_length=1)
+    credentialType: common.CredentialTypeName
+    inputs: dict[str, str]
+
+
+class UpdateItem(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    taskRef: str = Field(..., min_length=1)
+    credentialType: common.CredentialTypeName
+    inputs: dict[str, str]
+
+
+class Operations(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    open: list[OpenItem] = Field(..., min_length=1)
+    post: list[PostItem] = Field(..., min_length=1)
+    update: list[UpdateItem] | None = Field(None, min_length=1)
 
 
 class Role2(Enum):
@@ -273,7 +300,7 @@ class CompiledTask(BaseModel):
     settings: dict[constr(pattern=r"^[a-z][A-Za-z0-9]*$"), common.SettingSpec]
     inputs: dict[constr(pattern=r"^[a-z][A-Za-z0-9]*$"), common.InputSpec]
     inputSchema: dict[str, Any]
-    outputs: dict[constr(pattern=r"^[a-z][A-Za-z0-9]*$"), Outputs3 | Outputs4 | Outputs5]
+    outputs: dict[constr(pattern=r"^[a-z][A-Za-z0-9_]*$"), Outputs3 | Outputs4 | Outputs5]
     timeout: common.Duration | None = None
     resources: common.Resources | None = None
     tags: common.Tags
@@ -356,7 +383,7 @@ class Conversations(BaseModel):
     conversation: conversation_1.Conversation
     replyable: bool
     postOnlyReason: str | None = Field(None, min_length=1)
-    taskRefs: TaskRefs
+    operations: Operations
 
 
 class Connectors(BaseModel):

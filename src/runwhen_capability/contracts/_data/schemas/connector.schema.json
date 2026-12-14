@@ -181,7 +181,7 @@
             "type": "array",
             "items": {
               "type": "string",
-              "pattern": "^(?:(?:discovery|events)(?:/[a-z0-9][a-z0-9-]*)?|conversations/[a-z0-9][a-z0-9-]*:(?:open|post|update|reply))$"
+              "pattern": "^(?:discovery|events)(?:/[a-z0-9][a-z0-9-]*)?$"
             },
             "uniqueItems": true
           }

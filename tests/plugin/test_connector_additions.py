@@ -48,7 +48,6 @@ def with_fields(entries=None):
                     "supports": [
                         "discovery/inventory",
                         "events/widget-changed",
-                        "conversations/thread:post",
                     ],
                 }
                 for name, method in d["authMethods"].items()
@@ -77,7 +76,6 @@ def test_optional_fields_and_auth_supports_load_and_compile():
     assert connector["definition"]["authMethods"]["token"]["supports"] == [
         "discovery/inventory",
         "events/widget-changed",
-        "conversations/thread:post",
     ]
 
 

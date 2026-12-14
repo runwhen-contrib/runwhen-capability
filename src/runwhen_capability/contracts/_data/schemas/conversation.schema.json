@@ -20,13 +20,25 @@
       "maxLength": 1024
     },
     "open": {
-      "$ref": "#/$defs/binding"
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/binding"
+      }
     },
     "post": {
-      "$ref": "#/$defs/binding"
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/binding"
+      }
     },
     "update": {
-      "$ref": "#/$defs/binding"
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/binding"
+      }
     },
     "replies": {
       "type": "object",

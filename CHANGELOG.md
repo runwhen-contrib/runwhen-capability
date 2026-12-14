@@ -9,6 +9,8 @@ Agent triggers, event envelopes and agent templates (agent-package INTERFACE 1, 
 
 ### Changed
 
+- **BREAKING: conversation operations** require immutable `operationStartedAt` on open, post and update. The compiled ABI enforces an RFC 3339 UTC timestamp ending in `Z`, shared by every retry and used only as a history search bound.
+
 - **BREAKING: agent approval exemptions** use `writes_without_approval` instead of `writes` and `writes_require_approval`; both retired fields are rejected. All other writes require approval. `models.helpers` is one optional model choice, and `avatar` is an optional string (up to 500 characters). Skills remain exclusion-only.
 
 - **Agent chat access** now follows papi: `chat: {access: members|admins}` (default `members`) and optional `enabled`. Retired `users` / `groups` keys are rejected.
@@ -16,6 +18,10 @@ Agent triggers, event envelopes and agent templates (agent-package INTERFACE 1, 
 - **BREAKING: agent model tiers are the platform's** (`models.primary` / `models.helpers`): `chat | reasoning | fast | judge | summarize` replace `fast | standard | deep`. A value that is a single lowercase word (`^[a-z]+$`) must be one of those tiers, else `rwtask validate` reports the new `E_MODEL_TIER` (a model id such as `claude-sonnet-4-5` or `openai/gpt-4.1` still passes). Migrate templates: `standard` -> `chat`, `deep` -> `reasoning`; `fast` is unchanged.
 
 ### Added
+
+- Task output names permit underscores after their initial lowercase letter, including conversation key fields such as `root_ts`, consistently across declarations, compiled tasks, leases, result envelopes and generated models. Other identifier rules are unchanged.
+
+- **BREAKING: conversation operations** are always nonempty task lists. Each task requires exactly one connector credential type; duplicate tasks/types and partial auth-method availability are rejected. Compiled `operations` carry lists of task refs, credential types and target inputs, replacing default task refs and credential overrides. Auth-method `supports` accepts only discovery and events; `supports: []` permits conversation-only methods. Key outputs and every recorded round-trip proof are checked for every open task with a matching post credential type, including inherited task credentials; send-only opens skip those checks. Conversation messages accept optional bounded `summary` and `links.continue` fields.
 
 - **Cross-plugin agent templates**: multiple typed connection slots retain their connector identity. Subscriptions may reference events defined by required plugins when the supplied dependency satisfies its version range; event connectors and match fields are checked per slot. Dependency views preserve compiled event definitions.
 

@@ -114,7 +114,7 @@ class Task(BaseModel):
     resources: common.Resources | None = None
     inputs: dict[constr(pattern=r"^[a-z][A-Za-z0-9]*$"), common.InputSpec] | None = None
     outputs: (
-        dict[constr(pattern=r"^[a-z][A-Za-z0-9]*$"), Outputs | Outputs10 | Outputs11] | None
+        dict[constr(pattern=r"^[a-z][A-Za-z0-9_]*$"), Outputs | Outputs10 | Outputs11] | None
     ) = None
     creates: list[common.ObjectKind] | None = Field(
         None,
