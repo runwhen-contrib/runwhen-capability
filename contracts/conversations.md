@@ -11,8 +11,8 @@ and `replies: {event: <event name>}` are optional. Task bindings name tasks in t
 folder's `runwhen.com/tasks/v1` document. A binding may describe its target inputs
 with `inputs: {channel: string}`. Effects describe the unapproved posting path
 an administrator enables. All compiled tasks in the folder have
-`role: conversation`, including tasks not directly bound to an operation. The
-`post` binding (including its credential overrides) must name a write task (`readOnly: false`) with a nonempty task
+`role: conversation`, including tasks not directly bound to an operation. Every
+`post` list entry must name a write task (`readOnly: false`) with a nonempty task
 `effects` list, including for post-only conversations.
 
 Keys contain literal text and `{{field}}` placeholders, with optional spaces
@@ -20,33 +20,40 @@ inside the braces and dotted paths into nested objects. Expressions and filters
 are refused. Fields must be nonempty strings or numbers; no case folding or
 vendor-specific transformation occurs.
 
-## Credential selection (CN4a)
+## Credential selection
 
-Each binding may include `byCredential`, keyed by a credential type declared by
-its own connector. Overrides contain `task` and optional `inputs`, with the same
-meaning as the default binding. Overrides cannot contain further overrides.
+`open`, `post` and optional `update` are nonempty lists. Each entry contains `task`
+and optional target `inputs`. The task's own `credentials` is the only declaration
+of which credential type it serves, resolving task defaults and existing string
+and object credential forms. Every listed task requires exactly one credential
+type declared by the conversation's connector. Listing a task twice or listing
+two tasks with the same credential type for one operation is invalid.
 
 ```yaml
 open:
-  task: open
-  inputs: {channel: string}
-  byCredential:
-    demo/webhook: {task: open-webhook, inputs: {}}
+  - task: open
+    inputs: {channel: string}
+  - task: open-webhook
+post:
+  - task: post
+update:
+  - task: update
 ```
 
-The connection's auth method `produces` selects its override, otherwise the
-binding's default applies. Select once before creating the task run and use the
-selected binding's inputs for target validation. Every selected task requires
-exactly the credential that method produces, resolving task defaults and existing
-string/object credential forms; task credentials are not alternatives.
-For every method allowing this conversation, validation requires a usable open
-binding. Reply-capable methods also require usable post and declared update
-bindings. Absent `supports` permits all operations; explicit unrelated supports
-permit none. A post-only method (`conversations/<slug>:post`) uses open only.
-Its open task may omit key outputs: delivery then creates no conversation row.
-Reply-capable open overrides must declare scalar outputs for every key field.
-The default reply contract and its recorded key proof still apply to reply-capable
-methods.
+The connection's auth method `produces` selects the one listed task requiring that
+type before a task run is created; its inputs validate the target. There is no
+default or fallback. For each auth method, matching every declared operation
+provides the full conversation; matching only `open` when `post` is declared is
+send only (no replies and no conversation row); matching nothing does not offer
+the conversation. Every other partial match is invalid. At least one auth method
+must be able to use the conversation.
+
+Auth method `supports` controls discovery and events only. Conversation references
+are rejected there. An explicit `supports: []` disables discovery and events, so a
+webhook method can remain available solely for send-only conversation delivery.
+A send-only open task may omit key outputs without downgrading full methods.
+Scalar key output checks apply uniformly to all full-method open tasks; missing
+scalar guarantees downgrade replyability, independently of operation availability.
 
 Scalar key outputs may use underscores (for example `root_ts`); task declarations,
 compiled outputs, leases and result envelopes preserve those names unchanged.
@@ -157,20 +164,26 @@ nonsecret values.
 
 The optional `conversations` map is keyed by folder slug. Each value contains
 `conversation` (the authored mapping), `replyable` (a derived boolean), and
-`postOnlyReason` when replies cannot be routed. `taskRefs` maps `open`, `post`
-and optional `update` to fully qualified default task refs. Optional `byCredential`
-compiles overrides alongside those defaults:
+`postOnlyReason` when replies cannot be routed. `operations` maps `open`, `post`
+and optional `update` to nonempty lists:
 
 ```yaml
-byCredential:
-  demo/webhook:
-    open:
-      taskRef: demo:conversation-thread/open-webhook
+operations:
+  open:
+    - taskRef: demo:conversation-thread/open
+      credentialType: demo/token
+      inputs: {channel: string}
+    - taskRef: demo:conversation-thread/open-webhook
+      credentialType: demo/webhook
+      inputs: {}
+  post:
+    - taskRef: demo:conversation-thread/post
+      credentialType: demo/token
       inputs: {}
 ```
 
-The outer keys are credential types, then operation names, with the fully
-qualified `taskRef` and selected target `inputs` (empty when omitted). Task refs use
+Each item contains a fully qualified `taskRef`, the task's sole `credentialType`,
+and target `inputs` (empty when omitted). Task refs use
 `<plugin>:conversation-<slug>/<task>` with `dir: conversations/<slug>`.
 
 Replyability requires a matching event name with the same connector and subject,

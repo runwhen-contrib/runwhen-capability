@@ -21,7 +21,7 @@ Agent triggers, event envelopes and agent templates (agent-package INTERFACE 1, 
 
 - Task output names permit underscores after their initial lowercase letter, including conversation key fields such as `root_ts`, consistently across declarations, compiled tasks, leases, result envelopes and generated models. Other identifier rules are unchanged.
 
-- Conversation credential alternatives (`byCredential`) validate each supported auth method and compile selected task refs and target inputs. Conversation messages accept optional bounded `summary` and `links.continue` fields.
+- **BREAKING: conversation operations** are always nonempty task lists. Each task requires exactly one connector credential type; duplicate tasks/types and partial auth-method availability are rejected. Compiled `operations` carry lists of task refs, credential types and target inputs, replacing default task refs and credential overrides. Auth-method `supports` accepts only discovery and events; `supports: []` permits conversation-only methods. Conversation messages accept optional bounded `summary` and `links.continue` fields.
 
 - **Cross-plugin agent templates**: multiple typed connection slots retain their connector identity. Subscriptions may reference events defined by required plugins when the supplied dependency satisfies its version range; event connectors and match fields are checked per slot. Dependency views preserve compiled event definitions.
 

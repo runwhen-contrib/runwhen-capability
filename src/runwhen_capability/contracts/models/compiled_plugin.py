@@ -191,46 +191,40 @@ class Files(BaseModel):
     params_yaml: str = Field(..., alias="params.yaml")
 
 
-class TaskRefs(BaseModel):
-    model_config = ConfigDict(
-        extra="forbid",
-    )
-    open: str = Field(..., min_length=1)
-    post: str = Field(..., min_length=1)
-    update: str | None = Field(None, min_length=1)
-
-
-class Open(BaseModel):
+class OpenItem(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
     )
     taskRef: str = Field(..., min_length=1)
+    credentialType: common.CredentialTypeName
     inputs: dict[str, str]
 
 
-class Post(BaseModel):
+class PostItem(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
     )
     taskRef: str = Field(..., min_length=1)
+    credentialType: common.CredentialTypeName
     inputs: dict[str, str]
 
 
-class Update(BaseModel):
+class UpdateItem(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
     )
     taskRef: str = Field(..., min_length=1)
+    credentialType: common.CredentialTypeName
     inputs: dict[str, str]
 
 
-class ByCredential(BaseModel):
+class Operations(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
     )
-    open: Open | None = None
-    post: Post | None = None
-    update: Update | None = None
+    open: list[OpenItem] = Field(..., min_length=1)
+    post: list[PostItem] = Field(..., min_length=1)
+    update: list[UpdateItem] | None = Field(None, min_length=1)
 
 
 class Role2(Enum):
@@ -382,6 +376,16 @@ class Agents(BaseModel):
     params: agent_template_params.AgentTemplateParams
 
 
+class Conversations(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    conversation: conversation_1.Conversation
+    replyable: bool
+    postOnlyReason: str | None = Field(None, min_length=1)
+    operations: Operations
+
+
 class Connectors(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
@@ -395,20 +399,6 @@ class Connectors(BaseModel):
     permissionSchema: dict[str, Any] | None = None
     facetSchemas: dict[str, dict[str, Any]] | None = None
     principalSchema: dict[str, Any] | None = None
-
-
-class Conversations(BaseModel):
-    model_config = ConfigDict(
-        extra="forbid",
-    )
-    conversation: conversation_1.Conversation
-    replyable: bool
-    postOnlyReason: str | None = Field(None, min_length=1)
-    taskRefs: TaskRefs
-    byCredential: (
-        dict[constr(pattern=r"^[a-z0-9]+(-[a-z0-9]+)*/[a-z0-9]+(-[a-z0-9]+)*$"), ByCredential]
-        | None
-    ) = None
 
 
 class CompiledPlugin(BaseModel):

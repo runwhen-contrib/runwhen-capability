@@ -170,7 +170,7 @@ def conversation_task_inputs(unit: SkillTree, task: dict, doc: dict | None = Non
         binding = doc.get(operation)
         if binding is None:
             continue
-        for selected in (binding, *(binding.get("byCredential") or {}).values()):
+        for selected in binding:
             if selected["task"] != task.get("name"):
                 continue
             inputs = _abi_inputs(operation, selected)
@@ -272,28 +272,45 @@ def validate_conversations(tree: PluginTree) -> list[Diagnostic]:
         }
         connector = tree.connectors.get(doc["connector"], {})
         credential_types = connector.get("credentialTypes") or {}
+        operation_credentials = {}
         for operation in ("open", "post", "update"):
-            binding = doc.get(operation)
-            if binding is None:
+            bindings = doc.get(operation)
+            if bindings is None:
                 continue
-            overrides = binding.get("byCredential") or {}
-            for credential, selected in ((None, binding), *overrides.items()):
-                task = tasks.get(selected["task"])
+            names = set()
+            credentials = set()
+            operation_credentials[operation] = credentials
+            for selected in bindings:
+                name = selected["task"]
+                if name in names:
+                    bad(E_CONVERSATION, f"{operation} task {name!r} is listed twice")
+                names.add(name)
+                task = tasks.get(name)
                 if task is None:
                     bad(
                         E_CONVERSATION_TASK_UNKNOWN,
-                        f"{operation} task {selected['task']!r} is absent from tasks.yaml",
+                        f"{operation} task {name!r} is absent from tasks.yaml",
                     )
                     continue
-                if credential is not None and (
-                    credential not in credential_types
-                    or _task_credentials(unit, task) != [credential]
-                ):
+                required = _task_credentials(unit, task)
+                if len(required) != 1:
                     bad(
                         E_CONVERSATION,
-                        f"{operation} override {credential!r} must name a declared connector "
-                        "credential and a task requiring only that credential",
+                        f"{operation} task {name!r} must require exactly one credential",
                     )
+                elif required[0] not in credential_types:
+                    bad(
+                        E_CONVERSATION,
+                        f"{operation} task {name!r} credential {required[0]!r} "
+                        "must be declared by connector",
+                    )
+                else:
+                    if required[0] in credentials:
+                        bad(
+                            E_CONVERSATION,
+                            f"{operation} has duplicate credential type {required[0]!r}",
+                        )
+                    credentials.add(required[0])
                 if operation == "post" and (
                     task.get("readOnly") is not False
                     or not isinstance(task.get("effects"), list)
@@ -301,47 +318,37 @@ def validate_conversations(tree: PluginTree) -> list[Diagnostic]:
                     or any(not isinstance(e, str) or not e.strip() for e in task["effects"])
                 ):
                     bad(E_CONVERSATION, "post must bind a write task with nonempty task effects")
-        conversation_support = f"{unit.dir}:"
+        usable = False
         for method_name, method in (connector.get("authMethods") or {}).items():
-            supports = method.get("supports")
-            allowed = (
-                None
-                if supports is None
-                else {
-                    item[len(conversation_support) :]
-                    for item in supports
-                    if item.startswith(conversation_support)
-                }
-            )
-            if allowed is not None and not allowed:
-                continue
             credential = method["produces"]
-            operations = ["open"]
-            if allowed is None or "reply" in allowed:
-                operations.extend(op for op in ("post", "update") if op in doc)
-            for operation in operations:
-                binding = doc[operation]
-                selected = (binding.get("byCredential") or {}).get(credential, binding)
-                task = tasks.get(selected["task"])
-                if task is not None and _task_credentials(unit, task) != [credential]:
-                    bad(
-                        E_CONVERSATION,
-                        f"auth method {method_name!r} cannot run {operation} task "
-                        f"{selected['task']!r} with {credential!r}",
+            matched = {
+                op for op, credentials in operation_credentials.items() if credential in credentials
+            }
+            if not matched:
+                continue
+            if matched == set(operation_credentials):
+                usable = True
+                if doc.get("replies"):
+                    selected_open = next(
+                        b
+                        for b in doc["open"]
+                        if b["task"] in tasks
+                        and _task_credentials(unit, tasks[b["task"]]) == [credential]
                     )
-            selected_open = (doc["open"].get("byCredential") or {}).get(credential)
-            if (
-                selected_open is not None
-                and doc.get("replies")
-                and (allowed is None or "reply" in allowed)
-                and selected_open["task"] in tasks
-            ):
-                try:
-                    reason = _open_key_outputs(unit, doc, tasks[selected_open["task"]])
-                    if reason:
-                        bad(E_CONVERSATION, f"auth method {method_name!r} open override: {reason}")
-                except (KeyError, TypeError, ValueError, SchemaError) as exc:
-                    bad(E_CONVERSATION_SCHEMA, f"invalid selected open output schema: {exc}")
+                    try:
+                        _open_key_outputs(unit, doc, tasks[selected_open["task"]])
+                    except (KeyError, TypeError, ValueError, SchemaError) as exc:
+                        bad(E_CONVERSATION_SCHEMA, f"invalid selected open output schema: {exc}")
+            elif matched == {"open"} and "post" in operation_credentials:
+                usable = True
+            else:
+                bad(
+                    E_CONVERSATION,
+                    f"auth method {method_name!r} has partial operation availability: "
+                    f"{sorted(matched)}",
+                )
+        if not usable:
+            bad(E_CONVERSATION, "at least one auth method must be able to use the conversation")
         for task in tasks.values():
             try:
                 conversation_task_inputs(unit, task, doc)
@@ -350,7 +357,7 @@ def validate_conversations(tree: PluginTree) -> list[Diagnostic]:
         open_validators = {}
         reply_validator = None
         try:
-            opened_task = tasks.get(doc["open"]["task"], {})
+            opened_task = tasks.get(doc["open"][0]["task"], {})
             outputs = opened_task.get("outputs") or {}
             if isinstance(outputs, dict):
                 for name, output in outputs.items():
@@ -465,14 +472,38 @@ def _replyability(tree: PluginTree, unit: SkillTree, doc: dict) -> str | None:
     if not payload_path:
         return "reply event has no payload schema"
     payload = json.loads(event_unit.files[posixpath.normpath(payload_path)])
-    opened = next(task for task in unit.tasks["tasks"] if task["name"] == doc["open"]["task"])
     for field in key_fields(doc["key"]):
         reply_schema = _property_schema(payload, field)
         if reply_schema is None:
             return f"key field {field!r} is absent from reply payload schema"
         if not _scalar_schema(reply_schema):
             return f"key field {field!r} is not scalar in reply payload schema"
-    return _open_key_outputs(unit, doc, opened)
+    tasks = {task["name"]: task for task in unit.tasks["tasks"]}
+    connector = tree.connectors.get(doc["connector"], {})
+    opened = []
+    for method in (connector.get("authMethods") or {}).values():
+        credential = method["produces"]
+        selected = {
+            operation: next(
+                (
+                    tasks[b["task"]]
+                    for b in bindings
+                    if _task_credentials(unit, tasks[b["task"]]) == [credential]
+                ),
+                None,
+            )
+            for operation, bindings in doc.items()
+            if operation in ("open", "post", "update")
+        }
+        if all(selected.values()):
+            opened.append(selected["open"])
+    if not opened:
+        return "no auth method supports every conversation operation"
+    for task in opened:
+        reason = _open_key_outputs(unit, doc, task)
+        if reason:
+            return reason
+    return None
 
 
 def compile_conversations(tree: PluginTree, plugin_name: str) -> dict:
@@ -486,21 +517,26 @@ def compile_conversations(tree: PluginTree, plugin_name: str) -> dict:
         entry = {
             "conversation": copy.deepcopy(doc),
             "replyable": reason is None,
-            "taskRefs": {
-                operation: f"{plugin_name}:{unit.name}/{doc[operation]['task']}"
+            "operations": {
+                operation: [
+                    {
+                        "taskRef": f"{plugin_name}:{unit.name}/{binding['task']}",
+                        "credentialType": _task_credentials(
+                            unit,
+                            next(
+                                task
+                                for task in unit.tasks["tasks"]
+                                if task["name"] == binding["task"]
+                            ),
+                        )[0],
+                        "inputs": copy.deepcopy(binding.get("inputs") or {}),
+                    }
+                    for binding in doc[operation]
+                ]
                 for operation in ("open", "post", "update")
                 if operation in doc
             },
         }
-        overrides = {}
-        for operation in ("open", "post", "update"):
-            for credential, binding in (doc.get(operation, {}).get("byCredential") or {}).items():
-                overrides.setdefault(credential, {})[operation] = {
-                    "taskRef": f"{plugin_name}:{unit.name}/{binding['task']}",
-                    "inputs": copy.deepcopy(binding.get("inputs") or {}),
-                }
-        if overrides:
-            entry["byCredential"] = overrides
         if reason is not None:
             entry["postOnlyReason"] = reason
         out[unit.dir.split("/", 1)[1]] = entry

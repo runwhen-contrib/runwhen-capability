@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, RootModel, constr
+from pydantic import BaseModel, ConfigDict, Field, RootModel
 
 from . import common
 
@@ -21,24 +21,12 @@ class Effect(RootModel[str]):
     root: str = Field(..., max_length=1024, min_length=1)
 
 
-class CredentialBinding(BaseModel):
-    model_config = ConfigDict(
-        extra="forbid",
-    )
-    task: common.Slug
-    inputs: dict[str, str] | None = None
-
-
 class Binding(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
     )
     task: common.Slug
     inputs: dict[str, str] | None = None
-    byCredential: (
-        dict[constr(pattern=r"^[a-z0-9]+(-[a-z0-9]+)*/[a-z0-9]+(-[a-z0-9]+)*$"), CredentialBinding]
-        | None
-    ) = None
 
 
 class Conversation(BaseModel):
@@ -53,8 +41,8 @@ class Conversation(BaseModel):
     connector: common.Slug
     subject: common.Slug
     key: str = Field(..., max_length=1024, min_length=1)
-    open: Binding
-    post: Binding
-    update: Binding | None = None
+    open: list[Binding] = Field(..., min_length=1)
+    post: list[Binding] = Field(..., min_length=1)
+    update: list[Binding] | None = Field(None, min_length=1)
     replies: Replies | None = None
     effects: list[Effect] = Field(..., min_length=1)

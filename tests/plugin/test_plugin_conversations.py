@@ -15,9 +15,9 @@ CONVERSATION = """apiVersion: runwhen.com/conversation/v1
 connector: demo
 subject: widget
 key: '{{instance}}/{{id}}'
-open: {task: open, inputs: {target: string}}
-post: {task: post}
-update: {task: update}
+open: [{task: open, inputs: {target: string}}]
+post: [{task: post}]
+update: [{task: update}]
 replies: {event: widget.changed}
 effects: [Post messages to the widget conversation]
 """
@@ -66,8 +66,15 @@ def test_compiles_conversation_and_marks_all_tasks():
     conversation = doc["conversations"]["thread"]
     assert conversation["conversation"] == load_yaml(CONVERSATION)
     assert conversation["replyable"] is True
-    assert conversation["taskRefs"] == {
-        op: f"demo:conversation-thread/{op}" for op in ("open", "post", "update")
+    assert conversation["operations"] == {
+        op: [
+            {
+                "taskRef": f"demo:conversation-thread/{op}",
+                "credentialType": "demo/token",
+                "inputs": {"target": "string"} if op == "open" else {},
+            }
+        ]
+        for op in ("open", "post", "update")
     }
     tasks = [t for t in doc["tasks"] if t.get("dir") == BASE.rstrip("/")]
     assert len(tasks) == 3
@@ -91,6 +98,12 @@ def test_incompatible_reply_contract_is_post_only(change):
         }[change]
         out = put(out, BASE + "conversation.yaml", CONVERSATION.replace(before, after))
         if change == "connector":
+            # Keep task credentials owned by the conversation connector; mismatch the event.
+            out = put(out, BASE + "conversation.yaml", CONVERSATION)
+            event_path = "events/widget-changed/event.yaml"
+            event = load_yaml(next(e.data.decode() for e in out if e.path == event_path))
+            event["connector"] = "other"
+            out = put(out, event_path, json.dumps(event))
             plugin = next(e.data.decode() for e in out if e.path == "plugin.yaml")
             out = put(out, "plugin.yaml", plugin + "\nrequires: {other: '*'}\n")
     elif change == "payload":
@@ -100,7 +113,15 @@ def test_incompatible_reply_contract_is_post_only(change):
         tasks = load_yaml(data.decode())
         del tasks["tasks"][0]["outputs"]["id"]
         out = put(out, BASE + "tasks.yaml", json.dumps(tasks))
-    conversation = compile_entries(out)["conversations"]["thread"]
+    if change == "connector":
+        # An unresolved event connector is rejected by the plugin gate; exercise
+        # the conversation replyability rule separately from that ownership check.
+        from runwhen_capability.plugin import load_entries
+        from runwhen_capability.plugin.conversations import compile_conversations
+
+        conversation = compile_conversations(load_entries(out), "demo")["thread"]
+    else:
+        conversation = compile_entries(out)["conversations"]["thread"]
     assert conversation["replyable"] is False
     assert conversation["postOnlyReason"]
 
@@ -150,7 +171,7 @@ def test_every_recording_must_pass():
 
 
 def test_workspace_conversation_uses_the_same_compile_gate():
-    out = [e for e in entries() if e.path.startswith(("conversations/", "events/"))]
+    out = [e for e in entries() if e.path.startswith(("conversations/", "events/", "connectors/"))]
     doc = compile_entries(out, workspace_revision=1)
     assert doc["plugin"]["name"] == "workspace"
     assert doc["conversations"]["thread"]["replyable"] is True
@@ -374,7 +395,11 @@ def _mismatched_reply_contract(mismatch):
     if mismatch == "subject":
         contract = CONVERSATION.replace("subject: widget", "subject: thread")
     else:
-        contract = CONVERSATION.replace("connector: demo", "connector: other")
+        contract = CONVERSATION
+        event_path = "events/widget-changed/event.yaml"
+        event = load_yaml(next(e.data.decode() for e in out if e.path == event_path))
+        event["connector"] = "other"
+        out = put(out, event_path, json.dumps(event))
         plugin = next(e.data.decode() for e in out if e.path == "plugin.yaml")
         out = put(out, "plugin.yaml", plugin + "\nrequires: {other: '*'}\n")
     return put(out, BASE + "conversation.yaml", contract)
@@ -394,7 +419,13 @@ def test_unrelated_reply_payload_constraints_preserve_post_only_downgrade(mismat
             }
         ),
     )
-    conversation = compile_entries(out)["conversations"]["thread"]
+    if mismatch == "connector":
+        from runwhen_capability.plugin import load_entries
+        from runwhen_capability.plugin.conversations import compile_conversations
+
+        conversation = compile_conversations(load_entries(out), "demo")["thread"]
+    else:
+        conversation = compile_entries(out)["conversations"]["thread"]
     assert conversation["replyable"] is False
     assert "connector or subject differs" in conversation["postOnlyReason"]
 
@@ -411,7 +442,7 @@ def test_mismatched_reply_event_still_checks_schema_structure(mismatch):
 
 
 def _conversation_task(compiled, operation):
-    ref = compiled["conversations"]["thread"]["taskRefs"][operation]
+    ref = compiled["conversations"]["thread"]["operations"][operation][0]["taskRef"]
     return next(task for task in compiled["tasks"] if task["ref"] == ref)
 
 
@@ -636,7 +667,7 @@ def test_same_task_cannot_bind_incompatible_open_and_post_abis():
     out = put(
         entries(),
         BASE + "conversation.yaml",
-        CONVERSATION.replace("post: {task: post}", "post: {task: open}"),
+        CONVERSATION.replace("post: [{task: post}]", "post: [{task: open}]"),
     )
     with pytest.raises(PluginInvalid, match="E_CONVERSATION_ABI"):
         compile_entries(out)
@@ -673,6 +704,7 @@ def test_whole_conversation_replays_tasks_without_treating_roundtrip_as_task(tmp
         "inputs:\n"
         "  message: {text: Hello, kind: final}\n"
         "  operationId: operation-1\n"
+        "  operationStartedAt: '2026-12-13T14:15:00Z'\n"
         "  subject: {type: widget, key: demo/123}\n"
         "  state: {}\n"
         "expect: {status: ok, errorCodes: []}\n"
@@ -717,6 +749,8 @@ def test_skill_task_named_roundtrip_is_still_replayed(tmp_path, capsys):
         path.write_bytes(entry.data)
     assert main(["test", "demo-ops", "--plugin-dir", str(tmp_path)]) == 0
     assert "PASS demo-ops/roundtrip/basic" in capsys.readouterr().out
+
+
 def credential_entries():
     out = entries()
     connector_path = "connectors/demo/connector.yaml"
@@ -725,19 +759,15 @@ def credential_entries():
         "title": "Webhook",
         "materialize": {"env": ["DEMO_WEBHOOK"]},
     }
-    connector["authMethods"]["token"]["supports"] = [
-        "conversations/thread:post",
-        "conversations/thread:reply",
-    ]
     connector["authMethods"]["webhook"] = {
         "produces": "demo/webhook",
         "accepts": ["k8s-secret"],
         "native": "passthrough",
-        "supports": ["conversations/thread:post"],
+        "supports": [],
     }
     out = put(out, connector_path, json.dumps(connector))
     contract = load_yaml(CONVERSATION)
-    contract["open"]["byCredential"] = {"demo/webhook": {"task": "open-webhook", "inputs": {}}}
+    contract["open"].append({"task": "open-webhook", "inputs": {}})
     out = put(out, BASE + "conversation.yaml", json.dumps(contract))
     tasks = load_yaml(next(e.data.decode() for e in out if e.path == BASE + "tasks.yaml"))
     for task in tasks["tasks"]:
@@ -753,13 +783,14 @@ def credential_entries():
     return put(out, BASE + "tasks.yaml", json.dumps(tasks))
 
 
-def test_credential_overrides_compile_refs_and_selected_target_abi():
+def test_credential_lists_compile_refs_and_selected_target_abi():
     from jsonschema import Draft202012Validator
 
     compiled = compile_entries(credential_entries())
     entry = compiled["conversations"]["thread"]
-    assert entry["taskRefs"]["open"] == "demo:conversation-thread/open"
-    assert entry["byCredential"]["demo/webhook"]["open"] == {
+    assert entry["operations"]["open"][0]["taskRef"] == "demo:conversation-thread/open"
+    assert entry["operations"]["open"][1] == {
+        "credentialType": "demo/webhook",
         "taskRef": "demo:conversation-thread/open-webhook",
         "inputs": {},
     }
@@ -777,34 +808,47 @@ def test_credential_overrides_compile_refs_and_selected_target_abi():
 
 
 @pytest.mark.parametrize(
-    "change",
+    "change, message",
     [
-        "unknown-credential",
-        "wrong-task-credential",
-        "missing-task",
-        "unusable-open",
-        "unusable-post",
-        "unusable-update",
+        ("no-credential", "exactly one credential"),
+        ("many-credentials", "exactly one credential"),
+        ("unknown-credential", "declared by connector"),
+        ("same-type", "duplicate credential type"),
+        ("same-task", "listed twice"),
+        ("empty", "non-empty"),
+        ("missing-task", "absent from tasks.yaml"),
+        ("partial", "partial operation availability"),
+        ("no-method", "at least one auth method"),
     ],
 )
-def test_unusable_credential_conversation_bindings_refuse_compile(change):
+def test_invalid_operation_task_lists_refuse_compile(change, message):
     out = credential_entries()
     contract = load_yaml(next(e.data.decode() for e in out if e.path == BASE + "conversation.yaml"))
     tasks = load_yaml(next(e.data.decode() for e in out if e.path == BASE + "tasks.yaml"))
-    if change == "unknown-credential":
-        contract["open"]["byCredential"] = {"other/token": {"task": "open-webhook"}}
-    elif change == "missing-task":
-        contract["open"]["byCredential"]["demo/webhook"]["task"] = "absent"
-    elif change == "unusable-open":
-        del contract["open"]["byCredential"]
-    elif change == "wrong-task-credential":
+    connector_path = "connectors/demo/connector.yaml"
+    connector = load_yaml(next(e.data.decode() for e in out if e.path == connector_path))
+    if change == "no-credential":
+        tasks["tasks"][-1]["credentials"] = []
+    elif change == "many-credentials":
+        tasks["tasks"][-1]["credentials"] = ["demo/token", "demo/webhook"]
+    elif change == "unknown-credential":
+        tasks["tasks"][-1]["credentials"] = ["other/token"]
+    elif change == "same-type":
         tasks["tasks"][-1]["credentials"] = ["demo/token"]
+    elif change == "same-task":
+        contract["open"].append(contract["open"][0])
+    elif change == "empty":
+        contract["open"] = []
+    elif change == "missing-task":
+        contract["open"][-1]["task"] = "absent"
+    elif change == "partial":
+        tasks["tasks"][1]["credentials"] = ["demo/webhook"]
     else:
-        operation = change.removeprefix("unusable-")
-        next(t for t in tasks["tasks"] if t["name"] == operation)["credentials"] = ["demo/webhook"]
+        connector["authMethods"] = {}
     out = put(out, BASE + "conversation.yaml", json.dumps(contract))
     out = put(out, BASE + "tasks.yaml", json.dumps(tasks))
-    with pytest.raises(PluginInvalid, match="E_CONVERSATION"):
+    out = put(out, connector_path, json.dumps(connector))
+    with pytest.raises(PluginInvalid, match=message):
         compile_entries(out)
 
 
@@ -832,38 +876,30 @@ def test_message_summary_and_continue_link_are_optional_and_bounded(operation):
         assert list(validator.iter_errors(bad))
 
 
-def test_post_and_update_overrides_compile_and_receive_the_subject_abi():
+def test_post_and_update_lists_compile_and_receive_the_subject_abi():
     from runwhen_capability.contracts import validator_for_plugin_schema
 
     out = credential_entries()
     contract = load_yaml(next(e.data.decode() for e in out if e.path == BASE + "conversation.yaml"))
     for operation in ("post", "update"):
-        contract[operation]["byCredential"] = {"demo/webhook": {"task": "open-webhook"}}
-    # Sharing post/update is legal; sharing their task with open is not.
-    contract["open"]["byCredential"]["demo/webhook"]["task"] = "open"
-    connector_path = "connectors/demo/connector.yaml"
-    connector = load_yaml(next(e.data.decode() for e in out if e.path == connector_path))
-    connector["authMethods"]["webhook"]["supports"] = ["events"]
-    out = put(out, connector_path, json.dumps(connector))
+        contract[operation].append({"task": "webhook-post"})
+    tasks = load_yaml(next(e.data.decode() for e in out if e.path == BASE + "tasks.yaml"))
+    tasks["tasks"][-1]["outputs"] = tasks["tasks"][0]["outputs"]
+    tasks["tasks"].append({**tasks["tasks"][-1], "name": "webhook-post"})
     out = put(out, BASE + "conversation.yaml", json.dumps(contract))
-    # The open override is still invalid even when its method cannot use this conversation.
-    with pytest.raises(PluginInvalid, match="E_CONVERSATION"):
-        compile_entries(out)
-    del contract["open"]["byCredential"]
-    out = put(out, BASE + "conversation.yaml", json.dumps(contract))
+    out = put(out, BASE + "tasks.yaml", json.dumps(tasks))
     compiled = compile_entries(out)
     for operation in ("post", "update"):
-        selected = compiled["conversations"]["thread"]["byCredential"]["demo/webhook"][operation]
+        selected = compiled["conversations"]["thread"]["operations"][operation][1]
         task = next(t for t in compiled["tasks"] if t["ref"] == selected["taskRef"])
         validator_for_plugin_schema(task["inputSchema"]).validate(_harness_inputs(operation))
 
 
-def test_absent_supports_requires_default_auth_method_to_run_open():
-    out = entries()
-    tasks = load_yaml(next(e.data.decode() for e in out if e.path == BASE + "tasks.yaml"))
-    tasks["tasks"][0]["credentials"] = []
-    with pytest.raises(PluginInvalid, match="cannot run open"):
-        compile_entries(put(out, BASE + "tasks.yaml", json.dumps(tasks)))
+def test_auth_method_matching_nothing_does_not_require_an_open_task():
+    out = credential_entries()
+    contract = load_yaml(CONVERSATION)
+    compiled = compile_entries(put(out, BASE + "conversation.yaml", json.dumps(contract)))
+    assert len(compiled["conversations"]["thread"]["operations"]["open"]) == 1
 
 
 @pytest.mark.parametrize("form", ["string", "object", "defaults"])
@@ -885,21 +921,18 @@ def test_binding_credentials_accept_existing_task_contract_forms(form):
     ]["replyable"]
 
 
-def test_reply_capable_open_override_requires_scalar_key_outputs():
+def test_reply_capable_open_list_requires_scalar_key_outputs():
     out = credential_entries()
-    connector_path = "connectors/demo/connector.yaml"
-    connector = load_yaml(next(e.data.decode() for e in out if e.path == connector_path))
-    connector["authMethods"]["webhook"]["supports"].append("conversations/thread:reply")
-    out = put(out, connector_path, json.dumps(connector))
     contract = load_yaml(next(e.data.decode() for e in out if e.path == BASE + "conversation.yaml"))
     for operation in ("post", "update"):
-        contract[operation]["byCredential"] = {"demo/webhook": {"task": "webhook-post"}}
+        contract[operation].append({"task": "webhook-post"})
     out = put(out, BASE + "conversation.yaml", json.dumps(contract))
     tasks = load_yaml(next(e.data.decode() for e in out if e.path == BASE + "tasks.yaml"))
     tasks["tasks"].append({**tasks["tasks"][-1], "name": "webhook-post"})
     out = put(out, BASE + "tasks.yaml", json.dumps(tasks))
-    with pytest.raises(PluginInvalid, match="key field"):
-        compile_entries(out)
+    conversation = compile_entries(out)["conversations"]["thread"]
+    assert conversation["replyable"] is False
+    assert "key field" in conversation["postOnlyReason"]
     tasks["tasks"][-2]["outputs"] = {"instance": {"schema": "string"}, "id": {"schema": "string"}}
     assert compile_entries(put(out, BASE + "tasks.yaml", json.dumps(tasks)))["conversations"][
         "thread"
@@ -1035,4 +1068,53 @@ def test_operation_start_declaration_cannot_weaken_or_change_abi(operation, bad)
     task["inputs"] = {"operationStartedAt": {"type": "datetime", **bad}}
     out = put(out, BASE + "tasks.yaml", json.dumps(tasks))
     with pytest.raises(PluginInvalid, match="E_CONVERSATION_ABI"):
+        compile_entries(out)
+
+
+def test_send_only_open_first_does_not_downgrade_full_conversation():
+    out = credential_entries()
+    path = BASE + "conversation.yaml"
+    contract = load_yaml(next(e.data.decode() for e in out if e.path == path))
+    contract["open"].reverse()
+    conversation = compile_entries(put(out, path, json.dumps(contract)))["conversations"]["thread"]
+    assert conversation["replyable"] is True
+    assert conversation["operations"]["open"][0]["credentialType"] == "demo/webhook"
+
+
+@pytest.mark.parametrize("reference", ["conversations/thread:post", "conversations/thread:reply"])
+def test_auth_supports_no_longer_accepts_conversations(reference):
+    out = entries()
+    path = "connectors/demo/connector.yaml"
+    connector = load_yaml(next(e.data.decode() for e in out if e.path == path))
+    connector["authMethods"]["token"]["supports"] = [reference]
+    with pytest.raises(PluginInvalid, match="E_SCHEMA"):
+        compile_entries(put(out, path, json.dumps(connector)))
+
+
+@pytest.mark.parametrize("operation", ["open", "post", "update"])
+def test_operations_reject_single_binding_objects(operation):
+    out = entries()
+    contract = load_yaml(CONVERSATION)
+    contract[operation] = contract[operation][0]
+    with pytest.raises(PluginInvalid, match="is not of type 'array'"):
+        compile_entries(put(out, BASE + "conversation.yaml", json.dumps(contract)))
+
+
+@pytest.mark.parametrize("missing", ["open", "post", "update"])
+def test_auth_methods_reject_incomplete_operation_sets(missing):
+    out = credential_entries()
+    path = BASE + "conversation.yaml"
+    contract = load_yaml(next(e.data.decode() for e in out if e.path == path))
+    tasks = load_yaml(next(e.data.decode() for e in out if e.path == BASE + "tasks.yaml"))
+    # Removing only open leaves post+update; removing post or update leaves open
+    # plus one other operation. All are invalid partial matches.
+    if missing == "open":
+        contract["open"] = [contract["open"][-1]]
+    else:
+        next(task for task in tasks["tasks"] if task["name"] == missing)["credentials"] = [
+            "demo/webhook"
+        ]
+    out = put(out, path, json.dumps(contract))
+    out = put(out, BASE + "tasks.yaml", json.dumps(tasks))
+    with pytest.raises(PluginInvalid, match="partial operation availability"):
         compile_entries(out)

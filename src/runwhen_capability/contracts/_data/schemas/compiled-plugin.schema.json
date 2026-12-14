@@ -579,20 +579,92 @@
             "type": "string",
             "minLength": 1
           },
-          "taskRefs": {
+          "operations": {
             "type": "object",
             "properties": {
               "open": {
-                "type": "string",
-                "minLength": 1
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "taskRef": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "credentialType": {
+                      "$ref": "https://schemas.runwhen.com/common/v1.json#/$defs/credentialTypeName"
+                    },
+                    "inputs": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "taskRef",
+                    "credentialType",
+                    "inputs"
+                  ],
+                  "additionalProperties": false
+                }
               },
               "post": {
-                "type": "string",
-                "minLength": 1
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "taskRef": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "credentialType": {
+                      "$ref": "https://schemas.runwhen.com/common/v1.json#/$defs/credentialTypeName"
+                    },
+                    "inputs": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "taskRef",
+                    "credentialType",
+                    "inputs"
+                  ],
+                  "additionalProperties": false
+                }
               },
               "update": {
-                "type": "string",
-                "minLength": 1
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "taskRef": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "credentialType": {
+                      "$ref": "https://schemas.runwhen.com/common/v1.json#/$defs/credentialTypeName"
+                    },
+                    "inputs": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "taskRef",
+                    "credentialType",
+                    "inputs"
+                  ],
+                  "additionalProperties": false
+                }
               }
             },
             "required": [
@@ -600,84 +672,12 @@
               "post"
             ],
             "additionalProperties": false
-          },
-          "byCredential": {
-            "type": "object",
-            "propertyNames": {
-              "$ref": "https://schemas.runwhen.com/common/v1.json#/$defs/credentialTypeName"
-            },
-            "additionalProperties": {
-              "type": "object",
-              "properties": {
-                "open": {
-                  "type": "object",
-                  "properties": {
-                    "taskRef": {
-                      "type": "string",
-                      "minLength": 1
-                    },
-                    "inputs": {
-                      "type": "object",
-                      "additionalProperties": {
-                        "type": "string"
-                      }
-                    }
-                  },
-                  "required": [
-                    "taskRef",
-                    "inputs"
-                  ],
-                  "additionalProperties": false
-                },
-                "post": {
-                  "type": "object",
-                  "properties": {
-                    "taskRef": {
-                      "type": "string",
-                      "minLength": 1
-                    },
-                    "inputs": {
-                      "type": "object",
-                      "additionalProperties": {
-                        "type": "string"
-                      }
-                    }
-                  },
-                  "required": [
-                    "taskRef",
-                    "inputs"
-                  ],
-                  "additionalProperties": false
-                },
-                "update": {
-                  "type": "object",
-                  "properties": {
-                    "taskRef": {
-                      "type": "string",
-                      "minLength": 1
-                    },
-                    "inputs": {
-                      "type": "object",
-                      "additionalProperties": {
-                        "type": "string"
-                      }
-                    }
-                  },
-                  "required": [
-                    "taskRef",
-                    "inputs"
-                  ],
-                  "additionalProperties": false
-                }
-              },
-              "additionalProperties": false
-            }
           }
         },
         "required": [
           "conversation",
           "replyable",
-          "taskRefs"
+          "operations"
         ],
         "additionalProperties": false
       }
