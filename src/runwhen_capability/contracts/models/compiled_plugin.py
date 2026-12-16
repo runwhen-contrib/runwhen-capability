@@ -114,6 +114,7 @@ class Task(BaseModel):
     description: str = Field(..., max_length=1024, min_length=1)
     script: common.RelPath
     runtime: str | None = Field(None, pattern="^[a-z0-9]+(-[a-z0-9]+)*@[0-9]+$")
+    requires: common.ToolRequires | None = None
     role: Role | Role1 | None = None
     appliesTo: common.AppliesTo | None = None
     dir: common.TaskDir | None = None
@@ -283,6 +284,7 @@ class CompiledTask(BaseModel):
     description: str = Field(..., max_length=1024, min_length=1)
     script: common.RelPath
     runtime: str | None = Field(None, pattern="^[a-z0-9]+(-[a-z0-9]+)*@[0-9]+$")
+    requires: common.ToolRequires | None = None
     role: Role2 | Role3 | None = None
     appliesTo: common.AppliesTo | None = None
     dir: common.TaskDir | None = None
@@ -365,6 +367,7 @@ class Skill(BaseModel):
     skillMdSha256: common.Sha256
     files: list[common.RelPath]
     runtime: str | None = None
+    requires: common.ToolRequires | None = None
     taskNames: list[common.Slug]
 
 

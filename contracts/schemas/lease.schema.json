@@ -110,6 +110,9 @@
     "settings": {
       "type": "object"
     },
+    "requires": {
+      "$ref": "https://schemas.runwhen.com/common/v1.json#/$defs/toolRequires"
+    },
     "runtime": {
       "type": "object",
       "properties": {

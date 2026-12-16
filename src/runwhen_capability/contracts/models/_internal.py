@@ -323,6 +323,7 @@ class Lease(BaseModel):
     target: Target | None = None
     inputs: dict[str, Any]
     settings: dict[str, Any]
+    requires: common.ToolRequires | None = None
     runtime: Runtime
     code: Code1 | Code
     credentials: list[Credentials | Credentials1]

@@ -110,6 +110,7 @@ class Task(BaseModel):
     permissions: list[common.PermissionRule] | None = None
     settings: dict[constr(pattern=r"^[a-z][A-Za-z0-9]*$"), common.SettingSpec] | None = None
     tags: common.Tags | None = None
+    requires: common.ToolRequires | None = None
     timeout: common.Duration | None = None
     resources: common.Resources | None = None
     inputs: dict[constr(pattern=r"^[a-z][A-Za-z0-9]*$"), common.InputSpec] | None = None
@@ -182,6 +183,7 @@ class TasksFile(BaseModel):
     )
     apiVersion: Literal["runwhen.com/tasks/v1"]
     runtime: str | None = Field(None, pattern="^[a-z0-9]+(-[a-z0-9]+)*@[0-9]+$")
+    requires: common.ToolRequires | None = None
     defaults: Defaults | None = None
     settings: dict[constr(pattern=r"^[a-z][A-Za-z0-9]*$"), common.SettingSpec] | None = None
     tasks: list[Task] = Field(..., min_length=1)
