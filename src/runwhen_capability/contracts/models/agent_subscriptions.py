@@ -4,9 +4,9 @@
 from __future__ import annotations
 
 from enum import Enum
-from typing import Literal
+from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, RootModel
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, RootModel
 
 from . import common
 
@@ -46,6 +46,108 @@ class Session(Enum):
     fresh = "fresh"
 
 
+class Source(RootModel[str]):
+    root: str = Field(..., min_length=1)
+
+
+class Conversations(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    source: Literal[True] | Source
+    progress: bool | None = True
+
+
+class Conversations1(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    progress: bool | None = True
+    replyWindow: str | None = Field("7d", pattern="^[1-9][0-9]*(s|m|h|d)$")
+
+
+class To(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    group: str = Field(..., min_length=1)
+
+
+class Email(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    to: list[EmailStr | To] = Field(..., min_length=1)
+
+
+class When(Enum):
+    always = "always"
+    changed = "changed"
+    failed = "failed"
+
+
+class Notification(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    email: Email | None = None
+    when: When | None = None
+
+
+class Conversations2(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    source: Literal[True] | Source
+    progress: bool | None = True
+
+
+class Conversations3(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    progress: bool | None = True
+    replyWindow: str | None = Field("7d", pattern="^[1-9][0-9]*(s|m|h|d)$")
+
+
+class Email1(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    to: list[EmailStr | To] = Field(..., min_length=1)
+
+
+class Notification1(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    email: Email1 | None = None
+    when: When | None = None
+
+
+class Conversation(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    progress: bool | None = True
+    replyWindow: str | None = Field("7d", pattern="^[1-9][0-9]*(s|m|h|d)$")
+
+
+class Email2(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    to: list[EmailStr | To] = Field(..., min_length=1)
+
+
+class Notification2(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    email: Email2 | None = None
+    when: When | None = None
+
+
 class AgentSubscriptions4(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
@@ -56,6 +158,39 @@ class AgentSubscriptions4(BaseModel):
     prompt: str | None = Field(None, max_length=8192, min_length=1)
     mode: Literal["workspace.unattended"] | None = None
     enabled: bool | None = None
+    conversations: list[Conversation] | None = None
+    notifications: list[Notification2] | None = None
+    name: str | None = Field(None, max_length=128, min_length=1)
+    session: Session | None = "continuous"
+
+
+class Email3(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    to: list[EmailStr | To] = Field(..., min_length=1)
+
+
+class Notification3(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    email: Email3 | None = None
+    when: When | None = None
+
+
+class AgentSubscriptions5(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    prompt: str | None = Field(None, max_length=8192, min_length=1)
+    mode: Literal["workspace.unattended"] | None = None
+    enabled: bool | None = None
+    conversations: list[Conversation] | None = None
+    notifications: list[Notification3] | None = None
+    name: str | None = Field(None, max_length=128, min_length=1)
+    session: Session | None = "continuous"
+    manual: dict[str, Any]
 
 
 class Filter(BaseModel):
@@ -106,6 +241,9 @@ class AgentSubscriptions2(BaseModel):
         False,
         description="Opt in to superseding pending opening/update episodes with newer direct updates; retain occurrence history and active work. A source-provided subject.external_id identifies accepted revisions.",
     )
+    conversations: list[Literal["source"] | Conversations | Conversations1] | None = None
+    notifications: list[Notification] | None = None
+    name: str | None = Field(None, max_length=128, min_length=1)
 
 
 class AgentSubscriptions3(BaseModel):
@@ -142,11 +280,20 @@ class AgentSubscriptions3(BaseModel):
         False,
         description="Opt in to superseding pending opening/update episodes with newer direct updates; retain occurrence history and active work. A source-provided subject.external_id identifies accepted revisions.",
     )
+    conversations: list[Literal["source"] | Conversations2 | Conversations3] | None = None
+    notifications: list[Notification1] | None = None
+    name: str | None = Field(None, max_length=128, min_length=1)
 
 
 class AgentSubscriptions(
     RootModel[
-        list[AgentSubscriptions1 | AgentSubscriptions2 | AgentSubscriptions3 | AgentSubscriptions4]
+        list[
+            AgentSubscriptions1
+            | AgentSubscriptions2
+            | AgentSubscriptions3
+            | AgentSubscriptions4
+            | AgentSubscriptions5
+        ]
     ]
 ):
     """
@@ -154,7 +301,11 @@ class AgentSubscriptions(
     """
 
     root: list[
-        AgentSubscriptions1 | AgentSubscriptions2 | AgentSubscriptions3 | AgentSubscriptions4
+        AgentSubscriptions1
+        | AgentSubscriptions2
+        | AgentSubscriptions3
+        | AgentSubscriptions4
+        | AgentSubscriptions5
     ] = Field(
         ...,
         description=".runwhen/agents/<name>/subscriptions.yaml (agent-package INTERFACE 1.2): each item is exactly one of chat, event (alias trigger) or schedule.",

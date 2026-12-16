@@ -41,8 +41,11 @@ UNIT_KINDS = {
     "discovery": "discovery",
     "events": "event",
     "conversations": "conversation",
+    "notifications": "notification",
 }
-_TASK_DIR = re.compile(r"(skills|connectors|discovery|events|conversations)/[a-z0-9][a-z0-9-]*")
+_TASK_DIR = re.compile(
+    r"(skills|connectors|discovery|events|conversations|notifications)/[a-z0-9][a-z0-9-]*"
+)
 _SLUG = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
 _MAX_SLUG = 64
 _CONNECTOR_KEYS = frozenset(
@@ -60,6 +63,7 @@ _CONNECTOR_KEYS = frozenset(
         "permissions",
         "check",
         "recognizers",
+        "subjects",
     }
 )
 _DISCOVERY_KEYS = frozenset({"apiVersion", "connector", "task", "schedule"})
@@ -77,7 +81,8 @@ def task_dir(task: Mapping[str, Any]) -> str:
         return f"skills/{task['skill']}"
     if not isinstance(value, str) or not _TASK_DIR.fullmatch(value):
         raise ValueError(
-            f"task dir {value!r} is not skills|connectors|discovery|events|conversations/<name>"
+            f"task dir {value!r} is not "
+            "skills|connectors|discovery|events|conversations|notifications/<name>"
         )
     return value
 
@@ -431,7 +436,7 @@ def bound_connector(tree, unit: SkillTree, task: Mapping[str, Any] | None = None
     """The connector a flat sibling unit binds to, without crossing item libraries."""
     if unit.kind == "connector":
         return unit.dir.split("/", 1)[1]
-    if unit.kind in ("discovery", "event", "conversation"):
+    if unit.kind in ("discovery", "event", "conversation", "notification"):
         data = unit.files.get(f"{unit.kind}.yaml")
         if data is not None:
             doc = _load_mapping(unit.base + f"{unit.kind}.yaml", data, [])

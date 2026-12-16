@@ -11,6 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field, RootModel, constr
 from . import agent_template_params, common, skill_frontmatter
 from . import connector as connector_1
 from . import conversation as conversation_1
+from . import notification as notification_1
 
 
 class Compiler(BaseModel):
@@ -27,6 +28,7 @@ class Role(Enum):
     permission_check = "permission-check"
     health = "health"
     conversation = "conversation"
+    notification = "notification"
 
 
 class Role1Enum(Enum):
@@ -35,6 +37,7 @@ class Role1Enum(Enum):
     permission_check = "permission-check"
     health = "health"
     conversation = "conversation"
+    notification = "notification"
 
 
 class Role1(RootModel[list[Role1Enum]]):
@@ -218,6 +221,15 @@ class UpdateItem(BaseModel):
     inputs: dict[str, str]
 
 
+class ReplyItem(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    taskRef: str = Field(..., min_length=1)
+    credentialType: common.CredentialTypeName
+    inputs: dict[str, str]
+
+
 class Operations(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
@@ -225,6 +237,23 @@ class Operations(BaseModel):
     open: list[OpenItem] = Field(..., min_length=1)
     post: list[PostItem] = Field(..., min_length=1)
     update: list[UpdateItem] | None = Field(None, min_length=1)
+    reply: list[ReplyItem] | None = Field(None, min_length=1)
+
+
+class SendItem(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    taskRef: str = Field(..., min_length=1)
+    credentialType: common.CredentialTypeName
+    inputs: dict[str, str]
+
+
+class Operations1(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    send: list[SendItem] = Field(..., min_length=1)
 
 
 class Role2(Enum):
@@ -233,6 +262,7 @@ class Role2(Enum):
     permission_check = "permission-check"
     health = "health"
     conversation = "conversation"
+    notification = "notification"
 
 
 class Role3Enum(Enum):
@@ -241,6 +271,7 @@ class Role3Enum(Enum):
     permission_check = "permission-check"
     health = "health"
     conversation = "conversation"
+    notification = "notification"
 
 
 class Role3(RootModel[list[Role3Enum]]):
@@ -386,6 +417,14 @@ class Conversations(BaseModel):
     operations: Operations
 
 
+class Notifications(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    operations: Operations1
+    notification: notification_1.Notification
+
+
 class Connectors(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
@@ -430,4 +469,7 @@ class CompiledPlugin(BaseModel):
     connectors: dict[constr(max_length=64, pattern=r"^[a-z0-9]+(-[a-z0-9]+)*$"), Connectors]
     conversations: (
         dict[constr(max_length=64, pattern=r"^[a-z0-9]+(-[a-z0-9]+)*$"), Conversations] | None
+    ) = None
+    notifications: (
+        dict[constr(max_length=64, pattern=r"^[a-z0-9]+(-[a-z0-9]+)*$"), Notifications] | None
     ) = None

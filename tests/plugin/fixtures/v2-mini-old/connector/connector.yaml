@@ -16,3 +16,5 @@ permissions:
 entryPoints:
   permissionCheck: { task: demo-base/check-permissions }
   discovery: { task: demo-base/discover, schedule: "*/15 * * * *" }
+subjects:
+  widget: {title: Widget, key: [id]}
