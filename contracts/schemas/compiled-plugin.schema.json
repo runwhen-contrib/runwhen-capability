@@ -572,7 +572,7 @@
         "type": "object",
         "properties": {
           "conversation": {
-            "$ref": "https://schemas.runwhen.com/conversation/v1.json"
+            "$ref": "https://schemas.runwhen.com/conversation/v2.json"
           },
           "replyable": {
             "type": "boolean"
