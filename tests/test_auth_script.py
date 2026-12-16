@@ -45,7 +45,13 @@ HOST_ONLY = {
     "EXECUTOR_TOKEN_FILE": "/var/run/executor/token",
     "RW_EXECUTOR_TOKEN_FILE": "/run/rw/executor/token",
 }
-VAULT = {"kind": "vault", "ref": "secret/data/rw/gcp-prod-sa", "content": "gcp-sa-key"}
+STORE = {
+    "kind": "secret",
+    "fieldRefs": {
+        "value": {"store": "runwhen-store", "entry": "workspaces/example/connections/example/value"}
+    },
+    "content": "gcp-sa-key",
+}
 REFERENCE = {
     "credentialType": "kubernetes/kubeconfig",
     "reference": {
@@ -65,7 +71,7 @@ ENV_INPUTS = {"dbUser": "reader-7"}
 ENV_TARGET = {"env": ["PGUSER", "PGPASSWORD"]}
 
 
-def file_plan(script="auth/fake.sh", *, archive_info, inputs=None, mode="0600", reference=VAULT):
+def file_plan(script="auth/fake.sh", *, archive_info, inputs=None, mode="0600", reference=STORE):
     return {
         "connection": "prod-east",
         "connector": "authint@0.1.0",
@@ -84,7 +90,10 @@ def env_plan(script="auth/envpy.py", *, archive_info, inputs=None, names=None, n
         "connector": "authint@0.1.0",
         "authMethod": "login",
         "credentialType": "generic/env",
-        "reference": {"kind": "k8s-secret", "ref": "k8s:secret@ns/db"},
+        "reference": {
+            "kind": "secret",
+            "fieldRefs": {"value": {"store": "k8s-secret", "secret": "db", "field": "value"}},
+        },
         "method": {"script": {"path": script, "archive": archive_info}},
         "inputs": ENV_INPUTS if inputs is None else inputs,
         "materialize": {"env": names or ["PGUSER", "PGPASSWORD"]},
@@ -105,7 +114,10 @@ def native_pg_plan(non_secret=None):
         "connector": "postgres@1.0.0",
         "authMethod": "password",
         "credentialType": "postgres/connection",
-        "reference": {"kind": "k8s-secret", "ref": "k8s:secret@ns/db"},
+        "reference": {
+            "kind": "secret",
+            "fieldRefs": {"value": {"store": "k8s-secret", "secret": "db", "field": "value"}},
+        },
         "method": {"native": "passthrough"},
         "materialize": {"env": PG_NAMES},
     }
@@ -494,9 +506,21 @@ def test_a_plan_whose_variable_is_already_set_is_refused(harness):
 # -- reference material --------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("kind", ["k8s-secret", "vault", "file"])
-def test_a_secret_reference_without_material_is_invalid_input(harness, kind):
-    plan = file_plan(archive_info=harness.install(), reference={"kind": kind, "ref": "x/y"})
+@pytest.mark.parametrize("store", ["k8s-secret", "runwhen-store"])
+def test_a_secret_reference_without_material_is_invalid_input(harness, store):
+    plan = file_plan(
+        archive_info=harness.install(),
+        reference={
+            "kind": "secret",
+            "fieldRefs": {
+                "value": (
+                    {"store": store, "secret": "example", "field": "value"}
+                    if store == "k8s-secret"
+                    else {"store": store, "entry": "workspaces/example/connections/example/value"}
+                )
+            },
+        },
+    )
     error = only_error(harness.run([plan]))
     assert error["code"] == "invalid_input"
     assert error["message"] == "no reference material for kubernetes/kubeconfig"

@@ -340,20 +340,23 @@ dry run"). Absent or `false`, the task runs for real, whatever `task.dryRun` say
 
 ## Connections
 
-**Credential reference** (five kinds, platform code, D67): `k8s-secret`,
-`vault`, `file` (all with `ref`, optional `key`), `in-cluster-sa`,
-`cloud-identity` (ambient; `ref` optional). `ref` uses the runner's grammar
-(`k8s:file@secret/runwhen-local-kubeconfig:kubeconfig`, `k8s:incluster`).
-`content` says what the material is (`kubeconfig`, `gcp-sa-key`,
-`aws-access-key`, `azure-sp`, `opaque`); `keys` maps variables to keys for
-`generic/env`.
+**Credential reference**: secret material uses `{"kind":"secret","fieldRefs":{...}}`.
+Each map key is the plugin's field name (or a chosen environment variable name
+for generic connections). Each field is either
+`{"store":"k8s-secret","secret":"example","field":"password"}` in the runner's
+namespace, or `{"store":"runwhen-store","entry":"workspaces/example/connections/example/password"}`.
+A credential can combine both stores and multiple Secrets. `content` optionally
+names its format (`kubeconfig`, `gcp-sa-key`, `aws-access-key`, `opaque`).
+Single-value scripts retain the plugin field `value`. Identity references remain
+`in-cluster-sa`, `cloud-identity`, or `none`, with no `fieldRefs`.
+There is no reader for retired `vault`, `papi`, `file`, or single-Secret kinds.
 
-**Matching a reference to an auth method** (call F1): `in-cluster-sa` and
-`cloud-identity` match by `kind`. A storage kind (`k8s-secret`, `vault`, `file`)
-matches by `kind`, and for a `passthrough` method its `content` must also equal
-the produced type's `content` (a Secret holding a GCP key never matches the
-kubeconfig method). A content token in `accepts` (`gcp-sa-key`) matches a
-reference with that `content` on any storage kind.
+**Matching a reference to an auth method**: identity references match their kind.
+For `secret`, every field's store must be in `accepts`, or the reference's
+`content` must be listed. A native passthrough additionally checks the produced
+type's content format. `accepts: [k8s-secret, runwhen-store]` accepts either store
+and a mixed-store credential. Auth secret steps may use camelCase or environment
+variable names in `keys[].name`; `optional: true` lets an admin omit that field.
 
 **Connection record.** `name`, `connector` pinned `<plugin>@<version>`,
 `authMethod`, `credentialRef` (never material), `inputs` (configuration, never
@@ -407,7 +410,7 @@ The script contract:
 | Runs in | the executor, in the task's runtime image (which ships `gke-gcloud-auth-plugin`, `aws`, `kubelogin`), before the task script; working dir = the connector's plugin root |
 | Script | `method.script.path` is relative to the connector's `connector/` directory, exactly as the definition writes it: `auth/gke.py` runs `<archive root>/connector/auth/gke.py`. papi and the runner pass it verbatim; an absolute path, `..` or an empty segment fails the task `invalid_input`. The working dir (above) is the archive root, one level up |
 | Interpreter | by extension: `.py` → `python3`, `.sh` → `bash` with `set -euo pipefail` |
-| Reference | `RW_AUTH_REF_DIR/<key>` per key of a secret/vault/file reference (`value` when it has one unnamed value), written from `materialized[].reference` and kept until the task ends; nothing for `in-cluster-sa` (standard SA mount) or `cloud-identity` (ambient). A k8s-secret, vault or file reference without `materialized[].reference` fails the task `invalid_input` |
+| Reference | `RW_AUTH_REF_DIR/<key>` per plugin field of a secret reference (`value` when it has one unnamed value), written from `materialized[].reference` and kept until the task ends; nothing for `in-cluster-sa` (standard SA mount) or `cloud-identity` (ambient). A secret reference without `materialized[].reference` fails the task `invalid_input` |
 | Inputs | `RW_AUTH_INPUT_<NAME>` |
 | Output | file types: write `RW_AUTH_OUT_FILE`; env types: `NAME=value` lines to `RW_AUTH_OUT_ENV` |
 | Failure | non-zero exit fails the task run before its script starts (`status: failed`); the auth script may write one `{code, message}` JSON line to `RW_AUTH_OUT_ERROR` (default `internal`, scope `auth`) |
@@ -538,7 +541,7 @@ every wiki example valid.
 
 | # | Call | Why |
 |---|---|---|
-| F1 | `authMethods.accepts` lists reference **kinds** or **content** tokens; matching per the rule under Connections (lane C's proposal). Credential types may name their `content`. | The wiki's examples mix both (`[k8s-secret, vault, file]` vs `[gcp-sa-key, cloud-identity]`) while D67 says five kinds; without the content check a GCP key Secret would match the kubeconfig method. |
+| F1 | `authMethods.accepts` lists reference **kinds** or **content** tokens; matching per the rule under Connections (lane C's proposal). Credential types may name their `content`. | The wiki's examples mix both (`[k8s-secret, runwhen-store]` vs `[gcp-sa-key, cloud-identity]`) while D67 says five kinds; without the content check a GCP key Secret would match the kubeconfig method. |
 | F2 | `runwhen.role` is one role or a list. | The base skill is discovery, cli and permission-check at once. |
 | F3 | An input without `default` is required unless `required: false`. | Matches the examples (`reason`, `command` must be given); "make an input required" is a major (D22). |
 | F4 | Every setting has a `default`. | D41 says "defaulted"; a task must run on a fresh install. |
@@ -597,7 +600,7 @@ Additive: no field was removed and every document that validated under
 
 | # | Change | Affects |
 |---|---|---|
-| V4-1 | Script auth plans get their reference material. `auth-plan.schema.json#/$defs/materializedCredential` gains an optional `reference: {files: [{key, content, encoding?}]}` (`key` = a secret's key, or `value`; `minItems` 1; strict), which excludes `files` and `env` in the same entry. The runner sends it on `/v1/tasks/next` for a plan whose method is a `script` and whose reference is a `k8s-secret`, `vault` or `file`; the SDK writes it to `$RW_AUTH_REF_DIR/<key>` for the auth script and keeps it until the task ends (see "Auth plan"). `rwtask serve` now runs script auth plans before the task script (`RW_AUTH_REF_DIR`, `RW_AUTH_INPUT_<NAME>`, `RW_AUTH_OUT_FILE` / `RW_AUTH_OUT_ENV`, `RW_AUTH_OUT_ERROR`), which is behaviour, not schema. | C (runner: send `reference`; CON-5 GKE auth), D (relay serves the auth archive), F (kubernetes `gke` auth script) |
+| V4-1 | Script auth plans get their reference material. `auth-plan.schema.json#/$defs/materializedCredential` gains an optional `reference: {files: [{key, content, encoding?}]}` (`key` = the plugin field name, or `value`; `minItems` 1; strict), which excludes `files` and `env` in the same entry. The runner sends it on `/v1/tasks/next` for a plan whose method is a `script` and whose reference is `secret`; the SDK writes it to `$RW_AUTH_REF_DIR/<key>` for the auth script and keeps it until the task ends (see "Auth plan"). `rwtask serve` now runs script auth plans before the task script (`RW_AUTH_REF_DIR`, `RW_AUTH_INPUT_<NAME>`, `RW_AUTH_OUT_FILE` / `RW_AUTH_OUT_ENV`, `RW_AUTH_OUT_ERROR`), which is behaviour, not schema. | C (runner: send `reference`; CON-5 GKE auth), D (relay serves the auth archive), F (kubernetes `gke` auth script) |
 
 ## Changes in contracts-v5
 

@@ -34,7 +34,7 @@ class File2(BaseModel):
     )
     key: str = Field(
         ...,
-        description="the reference's secret key (a vault key, a file name), or `value` for one unnamed value; it becomes the file name under RW_AUTH_REF_DIR",
+        description="the plugin field name from fieldRefs, or `value` for a single-value credential; it becomes the file name under RW_AUTH_REF_DIR",
         max_length=253,
         min_length=1,
         pattern="^[A-Za-z0-9._-]+$",
@@ -90,24 +90,6 @@ class Materialize(BaseModel):
     )
 
 
-class AuthPlan(BaseModel):
-    """
-    Compiled by papi per run from the connection's pinned auth method (D67); executed before the task script: native methods by the runner, script methods by the SDK host as a pre-step.
-    """
-
-    model_config = ConfigDict(
-        extra="forbid",
-    )
-    connection: common.Slug | None = None
-    connector: common.PinnedPlugin | None = None
-    authMethod: common.Slug | None = None
-    credentialType: common.CredentialTypeName
-    reference: common.CredentialRef
-    method: Method | Method1
-    inputs: dict[str, str | float | bool | list[Any]] | None = None
-    materialize: Materialize
-
-
 class File1(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
@@ -133,6 +115,24 @@ class MaterializedCredential(BaseModel):
         None,
         description="script auth plans only: the credential reference's material, which the executor writes to RW_AUTH_REF_DIR/<key> for the auth script (and keeps until the task ends). Not combined with `files` or `env`, which are a native plan's result.",
     )
+
+
+class AuthPlan(BaseModel):
+    """
+    Compiled by papi per run from the connection's pinned auth method (D67); executed before the task script: native methods by the runner, script methods by the SDK host as a pre-step.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    connection: common.Slug | None = None
+    connector: common.PinnedPlugin | None = None
+    authMethod: common.Slug | None = None
+    credentialType: common.CredentialTypeName
+    reference: common.CredentialRef
+    method: Method | Method1
+    inputs: dict[str, str | float | bool | list[Any]] | None = None
+    materialize: Materialize
 
 
 class Task(BaseModel):

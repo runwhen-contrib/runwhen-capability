@@ -17,7 +17,7 @@ authMethods:
   kubeconfig:
     title: kubeconfig Secret
     produces: kubernetes/kubeconfig
-    accepts: [k8s-secret, vault, file]       # credential-reference kinds the runner can materialize
+    accepts: [k8s-secret, runwhen-store]       # credential-reference kinds the runner can materialize
     native: passthrough                      # the reference already is the type; runner writes it to the file
     contexts: true                           # one proposed connection per context (D50)
     inputs:

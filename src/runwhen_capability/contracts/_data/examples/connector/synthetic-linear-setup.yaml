@@ -8,7 +8,7 @@ authMethods:
   api-key:
     title: Personal API key
     produces: linear/api-key
-    accepts: [k8s-secret, vault, file]
+    accepts: [k8s-secret, runwhen-store]
     native: passthrough
     setup:
       steps:

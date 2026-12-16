@@ -211,7 +211,7 @@
                         ".."
                       ]
                     },
-                    "description": "the reference's secret key (a vault key, a file name), or `value` for one unnamed value; it becomes the file name under RW_AUTH_REF_DIR"
+                    "description": "the plugin field name from fieldRefs, or `value` for a single-value credential; it becomes the file name under RW_AUTH_REF_DIR"
                   },
                   "content": {
                     "type": "string"

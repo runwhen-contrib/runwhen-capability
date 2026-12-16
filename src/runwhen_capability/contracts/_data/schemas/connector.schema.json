@@ -147,11 +147,18 @@
           "accepts": {
             "type": "array",
             "items": {
-              "$ref": "https://schemas.runwhen.com/common/v1.json#/$defs/slug"
+              "$ref": "https://schemas.runwhen.com/common/v1.json#/$defs/slug",
+              "not": {
+                "enum": [
+                  "vault",
+                  "papi",
+                  "file"
+                ]
+              }
             },
             "minItems": 1,
             "uniqueItems": true,
-            "description": "credential reference kinds (k8s-secret, vault, file, in-cluster-sa, cloud-identity) or content formats (gcp-sa-key, kubeconfig, ...); a reference matches if its kind or its format is listed"
+            "description": "secret stores (k8s-secret, runwhen-store), identity kinds (in-cluster-sa, cloud-identity, none) or content formats (gcp-sa-key, kubeconfig, ...); a secret reference matches when every field store is accepted, or its content format is listed"
           },
           "native": {
             "enum": [
@@ -581,7 +588,7 @@
             "properties": {
               "name": {
                 "type": "string",
-                "pattern": "^[a-z][A-Za-z0-9]*$",
+                "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
                 "maxLength": 64
               },
               "title": {
@@ -593,6 +600,10 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 1024
+              },
+              "optional": {
+                "type": "boolean",
+                "description": "The admin may omit this secret field."
               }
             },
             "required": [

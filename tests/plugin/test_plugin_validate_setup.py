@@ -341,3 +341,18 @@ def test_a_generated_secret_takes_no_event_edge_secret_step():
     d = only(with_triggers({"t": t}), "E_TRIGGER")
     assert d.path == "/triggers/t/webhook/secret"
     assert "generated" in d.message
+
+
+def test_secret_keys_allow_environment_names_and_optional_fields():
+    steps = [
+        {
+            "id": "credentials",
+            "type": "secret",
+            "keys": [
+                {"name": "AWS_ACCESS_KEY_ID", "title": "Access key ID"},
+                {"name": "AWS_SECRET_ACCESS_KEY", "title": "Secret access key"},
+                {"name": "AWS_SESSION_TOKEN", "title": "Session token", "optional": True},
+            ],
+        }
+    ]
+    assert errors(setup_of(steps)) == []

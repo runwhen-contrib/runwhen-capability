@@ -48,7 +48,7 @@ when it is not cached; the runner's `materialized[].reference` of the same crede
 written to `$RW_AUTH_REF_DIR/<key>`; and what the script produces joins the task's environment
 (a file's path in `materialize.file.env`, or the `NAME=value` pairs) under the same reserved-name
 check and redaction as a materialized credential (minus the names in `materialize.nonSecret`).
-A k8s-secret, vault or file reference without
+A secret reference without
 reference material is `invalid_input`; any failure is an envelope with scope `auth` and the task
 script never starts. The auth script's directory (`auth-<n>/` in the task's) is deleted with the
 rest when the task ends, and the request's deadline (`deadline_s`) bounds the scripts and the task
@@ -836,7 +836,7 @@ def _script_plans(lease: dict) -> list[dict]:
 
 
 def _check_reference_material(plans: Sequence[dict], parsed: _Materialized) -> None:
-    """A script plan whose reference is a secret, vault path or file needs the runner's
+    """A script plan whose reference is a secret needs the runner's
     `materialized[].reference` for its credential type (invalid_input, before any code is
     fetched); in-cluster-sa, cloud-identity and none need no material."""
     for plan in plans:
