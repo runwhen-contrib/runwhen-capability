@@ -11,8 +11,8 @@ credentialTypes:
       env: [ACME_API_KEY]
 
 authMethods:
-  api-key: { title: Key, produces: acme/api-key, accepts: [file], native: passthrough }
-  script: { title: Script, produces: acme/api-key, accepts: [file], script: auth/mint.py }
+  api-key: { title: Key, produces: acme/api-key, accepts: [k8s-secret], native: passthrough }
+  script: { title: Script, produces: acme/api-key, accepts: [k8s-secret], script: auth/mint.py }
 
 permissions:
   schema: ./schemas/acme-permission.json

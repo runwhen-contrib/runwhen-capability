@@ -9,7 +9,7 @@ authMethods:
   token:
     title: API token Secret
     produces: demo/token
-    accepts: [k8s-secret, vault]
+    accepts: [k8s-secret, runwhen-store]
     native: passthrough
 permissions:
   schema: ./schemas/rule.json

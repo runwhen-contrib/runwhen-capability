@@ -183,7 +183,7 @@ Errors are `RwError`s with a D64 code. `dependency`: no kubectl; `unreachable`; 
 then: 401/403 is `permission_denied`; 404 with `reason: NotFound` (no such pod or service) is
 `not_found`; 503, `reason: ServiceUnavailable`, or a message containing "no endpoints available"
 or "error trying to reach service" (the proxy cannot reach the backend) is `unreachable`. Every
-other answer, including a backend's own plain 403/404/503 (Vault sealed's `{"errors": []}`) and
+other answer, including a backend's own plain 403/404/503 (a backend's `{"errors": []}`) and
 any other `Status`, is returned as data. `kind` is `pods` or `services`, `port` a number or a
 port name, `path` relative to the backend's root (a `?query` is kept; `..` segments are
 refused). `KUBECONFIG` is the task's environment, as for `kubectl`. `rwtask test` records a
@@ -541,7 +541,7 @@ every wiki example valid.
 
 | # | Call | Why |
 |---|---|---|
-| F1 | `authMethods.accepts` lists reference **kinds** or **content** tokens; matching per the rule under Connections (lane C's proposal). Credential types may name their `content`. | The wiki's examples mix both (`[k8s-secret, runwhen-store]` vs `[gcp-sa-key, cloud-identity]`) while D67 says five kinds; without the content check a GCP key Secret would match the kubeconfig method. |
+| F1 | `authMethods.accepts` lists reference **kinds** or **content** tokens; matching per the rule under Connections (lane C's proposal). Credential types may name their `content`. | The wiki's examples mix both (`[k8s-secret, runwhen-store]` vs `[gcp-sa-key, cloud-identity]`) while identity and store names differ; without the content check a GCP key Secret would match the kubeconfig method. |
 | F2 | `runwhen.role` is one role or a list. | The base skill is discovery, cli and permission-check at once. |
 | F3 | An input without `default` is required unless `required: false`. | Matches the examples (`reason`, `command` must be given); "make an input required" is a major (D22). |
 | F4 | Every setting has a `default`. | D41 says "defaulted"; a task must run on a fresh install. |
