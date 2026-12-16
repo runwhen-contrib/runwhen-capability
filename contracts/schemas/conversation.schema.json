@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://schemas.runwhen.com/conversation/v1.json",
+  "$id": "https://schemas.runwhen.com/conversation/v2.json",
   "title": "Conversation",
   "description": "Flat conversations/<name>/conversation.yaml contract (RB8/CN9).",
   "type": "object",

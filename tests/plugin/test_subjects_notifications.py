@@ -299,3 +299,16 @@ def test_malformed_event_yaml_stays_a_load_diagnostic():
     out = put(v2_entries(), "events/widget-changed/event.yaml", "subject: [")
     with pytest.raises(PluginInvalid):
         compile_entries(out)
+
+
+@pytest.mark.parametrize(
+    "entries",
+    [
+        {"conversations": [{"slack/thread": {}, "other/thread": {}}]},
+        {"conversations": [{"slack/thread": {}, "other/thread": {}, "progress": False}]},
+        {"notifications": [{"email": {"to": ["sre@example.com"]}, "slack/webhook": {}}]},
+        {"notifications": [{"slack/webhook": {}, "other/webhook": {}}]},
+    ],
+)
+def test_subscription_entries_reject_multiple_destination_selectors(entries):
+    assert validate("agent-subscriptions", [{"event": "linear/issue.changed", **entries}])

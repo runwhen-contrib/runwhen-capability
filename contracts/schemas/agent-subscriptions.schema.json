@@ -212,6 +212,39 @@
                           ]
                         }
                       }
+                    },
+                    {
+                      "if": {
+                        "required": [
+                          "progress"
+                        ]
+                      },
+                      "then": {
+                        "if": {
+                          "required": [
+                            "replyWindow"
+                          ]
+                        },
+                        "then": {
+                          "maxProperties": 3
+                        },
+                        "else": {
+                          "maxProperties": 2
+                        }
+                      },
+                      "else": {
+                        "if": {
+                          "required": [
+                            "replyWindow"
+                          ]
+                        },
+                        "then": {
+                          "maxProperties": 2
+                        },
+                        "else": {
+                          "maxProperties": 1
+                        }
+                      }
                     }
                   ]
                 }
@@ -279,6 +312,20 @@
                     "required": [
                       "when"
                     ],
+                    "maxProperties": 1
+                  }
+                },
+                {
+                  "if": {
+                    "required": [
+                      "when"
+                    ]
+                  },
+                  "then": {
+                    "minProperties": 2,
+                    "maxProperties": 2
+                  },
+                  "else": {
                     "maxProperties": 1
                   }
                 }
@@ -358,6 +405,39 @@
                       ]
                     }
                   }
+                },
+                {
+                  "if": {
+                    "required": [
+                      "progress"
+                    ]
+                  },
+                  "then": {
+                    "if": {
+                      "required": [
+                        "replyWindow"
+                      ]
+                    },
+                    "then": {
+                      "maxProperties": 3
+                    },
+                    "else": {
+                      "maxProperties": 2
+                    }
+                  },
+                  "else": {
+                    "if": {
+                      "required": [
+                        "replyWindow"
+                      ]
+                    },
+                    "then": {
+                      "maxProperties": 2
+                    },
+                    "else": {
+                      "maxProperties": 1
+                    }
+                  }
                 }
               ]
             }
@@ -423,6 +503,20 @@
                     "required": [
                       "when"
                     ],
+                    "maxProperties": 1
+                  }
+                },
+                {
+                  "if": {
+                    "required": [
+                      "when"
+                    ]
+                  },
+                  "then": {
+                    "minProperties": 2,
+                    "maxProperties": 2
+                  },
+                  "else": {
                     "maxProperties": 1
                   }
                 }
@@ -493,6 +587,39 @@
                       ]
                     }
                   }
+                },
+                {
+                  "if": {
+                    "required": [
+                      "progress"
+                    ]
+                  },
+                  "then": {
+                    "if": {
+                      "required": [
+                        "replyWindow"
+                      ]
+                    },
+                    "then": {
+                      "maxProperties": 3
+                    },
+                    "else": {
+                      "maxProperties": 2
+                    }
+                  },
+                  "else": {
+                    "if": {
+                      "required": [
+                        "replyWindow"
+                      ]
+                    },
+                    "then": {
+                      "maxProperties": 2
+                    },
+                    "else": {
+                      "maxProperties": 1
+                    }
+                  }
                 }
               ]
             }
@@ -558,6 +685,20 @@
                     "required": [
                       "when"
                     ],
+                    "maxProperties": 1
+                  }
+                },
+                {
+                  "if": {
+                    "required": [
+                      "when"
+                    ]
+                  },
+                  "then": {
+                    "minProperties": 2,
+                    "maxProperties": 2
+                  },
+                  "else": {
                     "maxProperties": 1
                   }
                 }
