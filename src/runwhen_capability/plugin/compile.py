@@ -222,6 +222,8 @@ def _compile_skill(tree: PluginTree, name: str) -> dict:
         # No runtime in tasks.yaml: none compiled, so papi applies the workspace default.
         if "runtime" in skill.tasks:
             out["runtime"] = skill.tasks["runtime"]
+        if skill.tasks.get("requires"):
+            out["requires"] = list(skill.tasks["requires"])
     return out
 
 
@@ -262,6 +264,11 @@ def _compile_tasks(tree: PluginTree, plugin_name: str, skill: SkillTree) -> list
             out["dir"] = skill.dir
         if "runtime" in doc:
             out["runtime"] = doc["runtime"]
+        effective_requires = list(
+            dict.fromkeys([*(doc.get("requires") or []), *(task.get("requires") or [])])
+        )
+        if effective_requires:
+            out["requires"] = effective_requires
         for key in ("role", "appliesTo"):
             if key in runwhen:
                 out[key] = copy.deepcopy(runwhen[key])

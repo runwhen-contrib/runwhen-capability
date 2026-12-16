@@ -71,6 +71,9 @@
           "runtime": {
             "type": "string"
           },
+          "requires": {
+            "$ref": "https://schemas.runwhen.com/common/v1.json#/$defs/toolRequires"
+          },
           "taskNames": {
             "type": "array",
             "items": {
@@ -118,6 +121,9 @@
           "runtime": {
             "type": "string",
             "pattern": "^[a-z0-9]+(-[a-z0-9]+)*@[0-9]+$"
+          },
+          "requires": {
+            "$ref": "https://schemas.runwhen.com/common/v1.json#/$defs/toolRequires"
           },
           "role": {
             "oneOf": [
@@ -723,6 +729,9 @@
         "runtime": {
           "type": "string",
           "pattern": "^[a-z0-9]+(-[a-z0-9]+)*@[0-9]+$"
+        },
+        "requires": {
+          "$ref": "https://schemas.runwhen.com/common/v1.json#/$defs/toolRequires"
         },
         "role": {
           "oneOf": [

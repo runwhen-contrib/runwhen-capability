@@ -12,6 +12,9 @@
       "type": "string",
       "pattern": "^[a-z0-9]+(-[a-z0-9]+)*@[0-9]+$"
     },
+    "requires": {
+      "$ref": "https://schemas.runwhen.com/common/v1.json#/$defs/toolRequires"
+    },
     "defaults": {
       "type": "object",
       "properties": {
@@ -189,6 +192,9 @@
         },
         "tags": {
           "$ref": "https://schemas.runwhen.com/common/v1.json#/$defs/tags"
+        },
+        "requires": {
+          "$ref": "https://schemas.runwhen.com/common/v1.json#/$defs/toolRequires"
         },
         "timeout": {
           "$ref": "https://schemas.runwhen.com/common/v1.json#/$defs/duration"

@@ -360,3 +360,18 @@ class AgentTaskRef(RootModel[str]):
 
 class OutputName(RootModel[str]):
     root: str = Field(..., max_length=64, pattern="^[a-z][A-Za-z0-9_]*$")
+
+
+class ToolRequire(RootModel[str]):
+    root: str = Field(..., pattern="^[a-z0-9][a-z0-9-]*(>=[0-9]+(\\.[0-9]+){0,2})?$")
+
+
+class ToolRequires(RootModel[list[ToolRequire]]):
+    """
+    Tools required by the skill or task, each '<name>' or '<name>>=x[.y[.z]]'.
+    """
+
+    root: list[ToolRequire] = Field(
+        ...,
+        description="Tools required by the skill or task, each '<name>' or '<name>>=x[.y[.z]]'.",
+    )
