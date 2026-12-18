@@ -6,7 +6,7 @@ credentialTypes:
 authMethods:
   basic:
     produces: servicenow/basic
-    accepts: [k8s-secret, vault, file]
+    accepts: [k8s-secret, runwhen-store]
     native: passthrough
     inputs:
       subjectKeyPath: { type: string }

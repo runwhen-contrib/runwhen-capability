@@ -11,6 +11,14 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, RootModel
 from . import common
 
 
+class Kind(Enum):
+    k8s_secret = "k8s-secret"
+    runwhen_store = "runwhen-store"
+    in_cluster_sa = "in-cluster-sa"
+    cloud_identity = "cloud-identity"
+    none = "none"
+
+
 class Key(RootModel[str]):
     root: str = Field(..., max_length=253, min_length=1)
 
@@ -88,7 +96,7 @@ class Entry(BaseModel):
         extra="forbid",
     )
     id: str = Field(..., max_length=255, min_length=1)
-    kind: common.CredentialRefKind
+    kind: Kind
     ref: str = Field(..., max_length=1024, min_length=1)
     content: common.Slug | None = None
     keys: list[Key] | None = None

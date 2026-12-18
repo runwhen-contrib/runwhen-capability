@@ -37,7 +37,10 @@ TARGET = {
 
 AUTH_PLAN = {
     "credentialType": "kubernetes/kubeconfig",
-    "reference": {"kind": "file", "ref": "k8s:file@secret/kc:kubeconfig"},
+    "reference": {
+        "kind": "secret",
+        "fieldRefs": {"value": {"store": "k8s-secret", "secret": "kc", "field": "kubeconfig"}},
+    },
     "method": {"native": "passthrough"},
     "materialize": {"file": {"env": "KUBECONFIG", "mode": "0600"}},
 }

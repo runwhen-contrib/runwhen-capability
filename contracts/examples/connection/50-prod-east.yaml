@@ -3,7 +3,7 @@
 name: prod-east
 connector: kubernetes@1.4.0        # pins which authMethod definition applies; upgrades re-validate
 authMethod: gke
-credentialRef: { kind: vault, ref: secret/data/rw/gcp-prod-sa }   # a reference, never the material
+credentialRef: { kind: secret, fieldRefs: { value: { store: runwhen-store, entry: workspaces/example/connections/example/value } } }   # a reference, never the material
 inputs: { project: acme-prod, location: us-east1, cluster: prod-east }
 runner: runner-a
 root: kubernetes/clusters/prod-east

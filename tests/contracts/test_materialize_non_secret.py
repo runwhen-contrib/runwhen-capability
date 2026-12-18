@@ -12,7 +12,11 @@ PLAN = {
     "connector": "postgres@1.0.0",
     "authMethod": "password",
     "credentialType": "postgres/connection",
-    "reference": {"kind": "k8s-secret", "ref": "payments/pg-creds", "content": "postgres"},
+    "reference": {
+        "kind": "secret",
+        "fieldRefs": {"value": {"store": "k8s-secret", "secret": "pg-creds", "field": "password"}},
+        "content": "postgres",
+    },
     "method": {"native": "passthrough"},
 }
 ENV = ["PGHOST", "PGPASSWORD"]

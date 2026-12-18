@@ -58,7 +58,7 @@
       "type": "string",
       "pattern": "^[a-z0-9]+(-[a-z0-9]+)*(/[^/\\s]+)+$",
       "maxLength": 2048,
-      "description": "platform/<plural>/<name>/…, e.g. kubernetes/clusters/prod-east/namespaces/payments"
+      "description": "platform/<plural>/<name>/\u2026, e.g. kubernetes/clusters/prod-east/namespaces/payments"
     },
     "duration": {
       "type": "string",
@@ -242,9 +242,7 @@
     },
     "credentialRefKind": {
       "enum": [
-        "k8s-secret",
-        "vault",
-        "file",
+        "secret",
         "in-cluster-sa",
         "cloud-identity",
         "none"
@@ -256,30 +254,31 @@
         "kind": {
           "$ref": "https://schemas.runwhen.com/common/v1.json#/$defs/credentialRefKind"
         },
+        "fieldRefs": {
+          "type": "object",
+          "minProperties": 1,
+          "propertyNames": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_.-]+$",
+            "maxLength": 253,
+            "not": {
+              "enum": [
+                ".",
+                ".."
+              ]
+            }
+          },
+          "additionalProperties": {
+            "$ref": "https://schemas.runwhen.com/common/v1.json#/$defs/secretFieldRef"
+          }
+        },
+        "content": {
+          "$ref": "https://schemas.runwhen.com/common/v1.json#/$defs/slug"
+        },
         "ref": {
           "type": "string",
           "minLength": 1,
           "maxLength": 1024
-        },
-        "key": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 253
-        },
-        "keys": {
-          "type": "object",
-          "additionalProperties": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 253
-          },
-          "propertyNames": {
-            "$ref": "https://schemas.runwhen.com/common/v1.json#/$defs/envVarName"
-          },
-          "description": "generic/env: variable -> key inside the referenced secret"
-        },
-        "content": {
-          "$ref": "https://schemas.runwhen.com/common/v1.json#/$defs/slug"
         }
       },
       "required": [
@@ -291,19 +290,22 @@
           "if": {
             "properties": {
               "kind": {
-                "enum": [
-                  "k8s-secret",
-                  "vault",
-                  "file"
-                ]
+                "const": "secret"
               }
             }
           },
           "then": {
             "required": [
-              "kind",
-              "ref"
-            ]
+              "fieldRefs"
+            ],
+            "properties": {
+              "ref": false
+            }
+          },
+          "else": {
+            "properties": {
+              "fieldRefs": false
+            }
           }
         }
       ]
@@ -459,6 +461,51 @@
       "type": "string",
       "pattern": "^[a-z][A-Za-z0-9_]*$",
       "maxLength": 64
+    },
+    "secretFieldRef": {
+      "type": "object",
+      "oneOf": [
+        {
+          "properties": {
+            "store": {
+              "const": "k8s-secret"
+            },
+            "secret": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 253
+            },
+            "field": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 253
+            }
+          },
+          "required": [
+            "store",
+            "secret",
+            "field"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "properties": {
+            "store": {
+              "const": "runwhen-store"
+            },
+            "entry": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1024
+            }
+          },
+          "required": [
+            "store",
+            "entry"
+          ],
+          "additionalProperties": false
+        }
+      ]
     }
   }
 }

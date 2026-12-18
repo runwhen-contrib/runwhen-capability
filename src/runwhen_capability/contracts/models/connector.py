@@ -223,9 +223,10 @@ class Key(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
     )
-    name: str = Field(..., max_length=64, pattern="^[a-z][A-Za-z0-9]*$")
+    name: str = Field(..., max_length=64, pattern="^[A-Za-z_][A-Za-z0-9_]*$")
     title: str = Field(..., max_length=128, min_length=1)
     description: str | None = Field(None, max_length=1024, min_length=1)
+    optional: bool | None = Field(None, description="The admin may omit this secret field.")
 
 
 class Command(BaseModel):
@@ -406,7 +407,7 @@ class AuthMethods(BaseModel):
     produces: common.CredentialTypeName
     accepts: list[common.Slug] = Field(
         ...,
-        description="credential reference kinds (k8s-secret, vault, file, in-cluster-sa, cloud-identity) or content formats (gcp-sa-key, kubeconfig, ...); a reference matches if its kind or its format is listed",
+        description="secret stores (k8s-secret, runwhen-store), identity kinds (in-cluster-sa, cloud-identity, none) or content formats (gcp-sa-key, kubeconfig, ...); a secret reference matches when every field store is accepted, or its content format is listed",
         min_length=1,
     )
     native: Native
@@ -426,7 +427,7 @@ class AuthMethods1(BaseModel):
     produces: common.CredentialTypeName
     accepts: list[common.Slug] = Field(
         ...,
-        description="credential reference kinds (k8s-secret, vault, file, in-cluster-sa, cloud-identity) or content formats (gcp-sa-key, kubeconfig, ...); a reference matches if its kind or its format is listed",
+        description="secret stores (k8s-secret, runwhen-store), identity kinds (in-cluster-sa, cloud-identity, none) or content formats (gcp-sa-key, kubeconfig, ...); a secret reference matches when every field store is accepted, or its content format is listed",
         min_length=1,
     )
     native: Native | None = None

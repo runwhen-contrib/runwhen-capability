@@ -58,30 +58,6 @@ class Verified(BaseModel):
     rules: dict[constr(pattern=r"^sha256:[0-9a-f]{64}$"), common.Verdict] | None = None
 
 
-class Connection1(BaseModel):
-    """
-    A connection record (D45, D67): credential + auth method + runner + scope + verified permissions.
-    """
-
-    model_config = ConfigDict(
-        extra="forbid",
-    )
-    apiVersion: Literal["runwhen.com/connection/v1"] | None = None
-    name: common.Slug
-    connector: common.PinnedPlugin
-    authMethod: common.Slug
-    credentialRef: common.CredentialRef
-    inputs: dict[str, str | float | bool | list[Any]] | None = None
-    runner: str = Field(..., max_length=255, min_length=1)
-    root: common.ResourcePath
-    selector: Selector | Selector1 | None = None
-    priority: int | None = None
-    state: State | None = None
-    origin: Origin | None = None
-    reason: str | None = Field(None, max_length=4096, min_length=1)
-    verified: Verified | None = None
-
-
 class Selector2(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
@@ -108,6 +84,30 @@ class Verified1(BaseModel):
     at: AwareDatetime | None = None
     connector: common.PinnedPlugin | None = None
     rules: dict[constr(pattern=r"^sha256:[0-9a-f]{64}$"), common.Verdict] | None = None
+
+
+class Connection1(BaseModel):
+    """
+    A connection record (D45, D67): credential + auth method + runner + scope + verified permissions.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    apiVersion: Literal["runwhen.com/connection/v1"] | None = None
+    name: common.Slug
+    connector: common.PinnedPlugin
+    authMethod: common.Slug
+    credentialRef: common.CredentialRef
+    inputs: dict[str, str | float | bool | list[Any]] | None = None
+    runner: str = Field(..., max_length=255, min_length=1)
+    root: common.ResourcePath
+    selector: Selector | Selector1 | None = None
+    priority: int | None = None
+    state: State | None = None
+    origin: Origin | None = None
+    reason: str | None = Field(None, max_length=4096, min_length=1)
+    verified: Verified | None = None
 
 
 class Connection2(BaseModel):

@@ -19,16 +19,16 @@ authMethods:
   env:
     title: Variables from a secret
     produces: generic/env
-    accepts: [k8s-secret, vault, file]
-    native: passthrough                            # credentialRef.keys maps each variable to a key
+    accepts: [k8s-secret, runwhen-store]
+    native: passthrough                            # credentialRef.fieldRefs maps each variable to its field reference
   bearer:
     title: Token from a secret
     produces: generic/bearer
-    accepts: [k8s-secret, vault, file]
+    accepts: [k8s-secret, runwhen-store]
     native: passthrough
   basic:
     title: User and password from a secret
     produces: generic/basic
-    accepts: [k8s-secret, vault, file]
+    accepts: [k8s-secret, runwhen-store]
     native: passthrough
 entryPoints: {}                                    # no discovery, no permission check: every rule is `unverified` (D29)

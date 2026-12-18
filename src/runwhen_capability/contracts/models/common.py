@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 from enum import Enum
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, RootModel, constr
 
@@ -235,29 +235,10 @@ class AppliesTo(BaseModel):
 
 
 class CredentialRefKind(Enum):
-    k8s_secret = "k8s-secret"
-    vault = "vault"
-    file = "file"
+    secret = "secret"
     in_cluster_sa = "in-cluster-sa"
     cloud_identity = "cloud-identity"
     none = "none"
-
-
-class Keys(RootModel[str]):
-    root: str = Field(..., max_length=253, min_length=1)
-
-
-class CredentialRef(BaseModel):
-    model_config = ConfigDict(
-        extra="forbid",
-    )
-    kind: CredentialRefKind
-    ref: str | None = Field(None, max_length=1024, min_length=1)
-    key: str | None = Field(None, max_length=253, min_length=1)
-    keys: dict[constr(pattern=r"^[A-Z_][A-Z0-9_]*$"), Keys] | None = Field(
-        None, description="generic/env: variable -> key inside the referenced secret"
-    )
-    content: Slug | None = None
 
 
 class VerdictName(Enum):
@@ -360,3 +341,36 @@ class AgentTaskRef(RootModel[str]):
 
 class OutputName(RootModel[str]):
     root: str = Field(..., max_length=64, pattern="^[a-z][A-Za-z0-9_]*$")
+
+
+class SecretFieldRef1(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    store: Literal["k8s-secret"]
+    secret: str = Field(..., max_length=253, min_length=1)
+    field: str = Field(..., max_length=253, min_length=1)
+
+
+class SecretFieldRef2(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    store: Literal["runwhen-store"]
+    entry: str = Field(..., max_length=1024, min_length=1)
+
+
+class SecretFieldRef(RootModel[SecretFieldRef1 | SecretFieldRef2]):
+    root: SecretFieldRef1 | SecretFieldRef2
+
+
+class CredentialRef(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: CredentialRefKind
+    fieldRefs: dict[constr(pattern=r"^[A-Za-z0-9_.-]+$", max_length=253), SecretFieldRef] | None = (
+        Field(None, min_length=1)
+    )
+    content: Slug | None = None
+    ref: str | None = Field(None, max_length=1024, min_length=1)

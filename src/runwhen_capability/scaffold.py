@@ -49,7 +49,7 @@ authMethods:
   api-key:
     title: API key
     produces: {name}/api-key
-    accepts: [k8s-secret, vault, file]
+    accepts: [k8s-secret, runwhen-store]
     native: passthrough
 permissions:
   schema: ./schemas/permission.json

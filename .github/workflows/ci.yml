@@ -22,7 +22,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: runwhen-contrib/runwhen-plugins
-          ref: e24f09f9fbe590f001e3bdfc4bdd380af44b3fda
+          ref: aa833dce6bf4ff7ee412b6368ca0d740fce492f2
           path: .current-plugins
 
       - name: Set up Python
