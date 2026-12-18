@@ -1371,132 +1371,151 @@ def _execute(
         base_env["PATH"] = os.pathsep.join([*path_prepend, base_env.get("PATH", os.defpath)])
     base_env.update(shim_env or {})
 
-    if language == "bash":
-        argv = ["bash", str(files_dir / file_path)]
-        env = {
-            **base_env,
-            "RW_SDK": str(rw_sdk_dir),
-            # command_not_found_handle (E_COMMAND_NOT_FOUND), read before the task runs.
-            "BASH_ENV": str(rw_sdk_dir / "bash_env.sh"),
-            # The interpreter that has this SDK, for rw.sh's `rw_k8s_proxy_get`
-            # (`python3 -m runwhen_capability.k8s_proxy`), whatever python3 is on PATH.
-            "RW_PYTHON": sys.executable,
-        }
-        for name, value in resolved_inputs.items():
-            text = value if isinstance(value, str) else json.dumps(value)
-            # The legacy (pre-0.3.0) spelling too, for bundles published against it;
-            # never a reserved variable, and the current name wins any clash.
-            legacy = legacy_input_env_name(name)
-            if not is_reserved_env_name(legacy):
-                env.setdefault(legacy, text)
-            if not is_reserved_env_name(input_env_name(name)):
-                env[input_env_name(name)] = text
-    else:
-        python_kwargs = {python_kwarg_name(name): value for name, value in resolved_inputs.items()}
-        # -P: the working directory (the writable scope) is not put on
-        # sys.path, so nothing a task writes there can shadow this entry
-        # point's own imports. -s: no per-user site-packages.
-        argv = [sys.executable, "-P", "-s", "-m", "runwhen_capability._bundle_entrypoint"]
-        # Credentials travel as a 0600 file the entry point reads and
-        # deletes -- never in the environment, where every process the task
-        # starts would inherit them and /proc/<pid>/environ would show them.
-        credentials_file = _write_private_file(
-            secrets_dir, ".credentials.json", json.dumps(credentials)
-        )
-        env = {
-            **base_env,
-            "RW_TASK_FILE": str(files_dir / file_path),
-            "RW_INPUTS_JSON": json.dumps(python_kwargs),
-            "RW_CREDENTIALS_FILE": str(credentials_file),
-            "RW_ALLOW_ANONYMOUS": "1" if allow_anonymous else "0",
-        }
-
-    memory_limit_bytes = _effective_memory_limit(memory_limit_bytes)
-    if memory_limit_bytes is not None:
-        if sys.platform.startswith("linux"):
-            argv = _with_memory_limit(argv, memory_limit_bytes)
+    inputs_file = None
+    try:
+        if language == "bash":
+            argv = ["bash", str(files_dir / file_path)]
+            env = {
+                **base_env,
+                "RW_SDK": str(rw_sdk_dir),
+                # command_not_found_handle (E_COMMAND_NOT_FOUND), read before the task runs.
+                "BASH_ENV": str(rw_sdk_dir / "bash_env.sh"),
+                # The interpreter that has this SDK, for rw.sh's `rw_k8s_proxy_get`
+                # (`python3 -m runwhen_capability.k8s_proxy`), whatever python3 is on PATH.
+                "RW_PYTHON": sys.executable,
+            }
+            for name, value in resolved_inputs.items():
+                text = value if isinstance(value, str) else json.dumps(value)
+                # The legacy (pre-0.3.0) spelling too, for bundles published against it;
+                # never a reserved variable, and the current name wins any clash.
+                legacy = legacy_input_env_name(name)
+                if not is_reserved_env_name(legacy):
+                    env.setdefault(legacy, text)
+                if not is_reserved_env_name(input_env_name(name)):
+                    env[input_env_name(name)] = text
         else:
-            _note_memory_limit_unsupported(log)
+            python_kwargs = {
+                python_kwarg_name(name): value for name, value in resolved_inputs.items()
+            }
+            # -P: the working directory (the writable scope) is not put on
+            # sys.path, so nothing a task writes there can shadow this entry
+            # point's own imports. -s: no per-user site-packages.
+            argv = [sys.executable, "-P", "-s", "-m", "runwhen_capability._bundle_entrypoint"]
+            # Credentials travel as a 0600 file the entry point reads and
+            # deletes -- never in the environment, where every process the task
+            # starts would inherit them and /proc/<pid>/environ would show them.
+            credentials_file = _write_private_file(
+                secrets_dir, ".credentials.json", json.dumps(credentials)
+            )
+            with tempfile.NamedTemporaryFile(
+                mode="w",
+                encoding="utf-8",
+                dir=scope_dir / _TMP_DIR,
+                prefix=".inputs-",
+                suffix=".json",
+                delete=False,
+            ) as handle:
+                inputs_file = Path(handle.name)
+                json.dump(python_kwargs, handle)
+            env = {
+                **base_env,
+                "RW_TASK_FILE": str(files_dir / file_path),
+                "RW_INPUTS_FILE": str(inputs_file),
+                "RW_CREDENTIALS_FILE": str(credentials_file),
+                "RW_ALLOW_ANONYMOUS": "1" if allow_anonymous else "0",
+            }
 
-    read_fd, write_fd = os.pipe()
-    env["RW_OUTPUT_FD"] = str(write_fd)
-    try:
-        proc = subprocess.Popen(  # noqa: S603 -- argv is this module's own construction
-            argv,
-            cwd=str(scope_dir),
-            env=env,
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            errors="replace",
-            pass_fds=(write_fd,),
-            # proc.pid is also the process group id -- see _kill_process_group.
-            start_new_session=True,
+        memory_limit_bytes = _effective_memory_limit(memory_limit_bytes)
+        if memory_limit_bytes is not None:
+            if sys.platform.startswith("linux"):
+                argv = _with_memory_limit(argv, memory_limit_bytes)
+            else:
+                _note_memory_limit_unsupported(log)
+
+        read_fd, write_fd = os.pipe()
+        env["RW_OUTPUT_FD"] = str(write_fd)
+        try:
+            proc = subprocess.Popen(  # noqa: S603 -- argv is this module's own construction
+                argv,
+                cwd=str(scope_dir),
+                env=env,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                errors="replace",
+                pass_fds=(write_fd,),
+                # proc.pid is also the process group id -- see _kill_process_group.
+                start_new_session=True,
+            )
+        except OSError as exc:
+            # E.g. E2BIG: an input value too large for the environment. This
+            # task fails; the rest of the request still runs.
+            os.close(read_fd)
+            raise _LaunchError(f"could not start {file_path}: {exc}") from exc
+        finally:
+            os.close(write_fd)  # the parent's copy; the child keeps its own via pass_fds
+
+        stream = _EventStream()
+        stdout_tail = _TailBuffer(LOG_TAIL_BYTES, guard=tail_guard)
+        stderr_tail = _TailBuffer(LOG_TAIL_BYTES, guard=tail_guard)
+        events_thread = threading.Thread(target=_drain_events, args=(read_fd, stream), daemon=True)
+        stdout_thread = threading.Thread(
+            target=_drain_text, args=(proc.stdout, stdout_tail), daemon=True
         )
-    except OSError as exc:
-        # E.g. E2BIG: an input value too large for the environment. This
-        # task fails; the rest of the request still runs.
-        os.close(read_fd)
-        raise _LaunchError(f"could not start {file_path}: {exc}") from exc
+        stderr_thread = threading.Thread(
+            target=_drain_text, args=(proc.stderr, stderr_tail), daemon=True
+        )
+        events_thread.start()
+        stdout_thread.start()
+        stderr_thread.start()
+
+        timed_out = False
+        try:
+            proc.wait(timeout=deadline_seconds)
+        except subprocess.TimeoutExpired:
+            timed_out = True
+            log.warning(
+                "%s: reached the request's deadline after %.1fs; killing its process group",
+                file_path,
+                deadline_seconds,
+            )
+        # Kill the group on EVERY exit, not only on a timeout: a task's
+        # background children (`cmd &`, a daemon it started) stay in its
+        # process group after the main process returns, and would otherwise
+        # outlive the task on this pod -- still holding its pipes, and able to
+        # read whatever the next request writes under the same user.
+        _kill_process_group(proc)
+        proc.wait()
+
+        join_deadline = time.monotonic() + _DRAIN_JOIN_TIMEOUT
+        for thread in (events_thread, stdout_thread, stderr_thread):
+            thread.join(timeout=max(0.0, join_deadline - time.monotonic()))
+        if events_thread.is_alive():
+            # Something outside the process group (it called setsid) still holds
+            # the output channel open. Leave read_fd open: the drain thread is
+            # still reading it, and closing it would let the next os.pipe() reuse
+            # the same fd number under that thread -- which would then consume
+            # the NEXT task's output events.
+            log.warning(
+                "%s: a process that left its process group still holds the output channel",
+                file_path,
+            )
+        else:
+            os.close(read_fd)
+        if not stdout_thread.is_alive():
+            proc.stdout.close()
+        if not stderr_thread.is_alive():
+            proc.stderr.close()
+
+        # Not cut to LOG_TAIL_BYTES here: the caller redacts it first, then cuts.
+        log_tail = stdout_tail.get() + stderr_tail.get()
+        snapshot = _EventStream(list(stream.events), stream.malformed, stream.overflowed)
+        return proc.returncode, snapshot, log_tail, timed_out
+
     finally:
-        os.close(write_fd)  # the parent's copy; the child keeps its own via pass_fds
-
-    stream = _EventStream()
-    stdout_tail = _TailBuffer(LOG_TAIL_BYTES, guard=tail_guard)
-    stderr_tail = _TailBuffer(LOG_TAIL_BYTES, guard=tail_guard)
-    events_thread = threading.Thread(target=_drain_events, args=(read_fd, stream), daemon=True)
-    stdout_thread = threading.Thread(
-        target=_drain_text, args=(proc.stdout, stdout_tail), daemon=True
-    )
-    stderr_thread = threading.Thread(
-        target=_drain_text, args=(proc.stderr, stderr_tail), daemon=True
-    )
-    events_thread.start()
-    stdout_thread.start()
-    stderr_thread.start()
-
-    timed_out = False
-    try:
-        proc.wait(timeout=deadline_seconds)
-    except subprocess.TimeoutExpired:
-        timed_out = True
-        log.warning(
-            "%s: reached the request's deadline after %.1fs; killing its process group",
-            file_path,
-            deadline_seconds,
-        )
-    # Kill the group on EVERY exit, not only on a timeout: a task's
-    # background children (`cmd &`, a daemon it started) stay in its
-    # process group after the main process returns, and would otherwise
-    # outlive the task on this pod -- still holding its pipes, and able to
-    # read whatever the next request writes under the same user.
-    _kill_process_group(proc)
-    proc.wait()
-
-    join_deadline = time.monotonic() + _DRAIN_JOIN_TIMEOUT
-    for thread in (events_thread, stdout_thread, stderr_thread):
-        thread.join(timeout=max(0.0, join_deadline - time.monotonic()))
-    if events_thread.is_alive():
-        # Something outside the process group (it called setsid) still holds
-        # the output channel open. Leave read_fd open: the drain thread is
-        # still reading it, and closing it would let the next os.pipe() reuse
-        # the same fd number under that thread -- which would then consume
-        # the NEXT task's output events.
-        log.warning(
-            "%s: a process that left its process group still holds the output channel", file_path
-        )
-    else:
-        os.close(read_fd)
-    if not stdout_thread.is_alive():
-        proc.stdout.close()
-    if not stderr_thread.is_alive():
-        proc.stderr.close()
-
-    # Not cut to LOG_TAIL_BYTES here: the caller redacts it first, then cuts.
-    log_tail = stdout_tail.get() + stderr_tail.get()
-    snapshot = _EventStream(list(stream.events), stream.malformed, stream.overflowed)
-    return proc.returncode, snapshot, log_tail, timed_out
+        if inputs_file is not None:
+            inputs_file.unlink(missing_ok=True)
 
 
 # -- bundle materialisation -----------------------------------------------------

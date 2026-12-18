@@ -690,7 +690,7 @@ def python_input_used(source: str, name: str) -> bool | None:
     """Whether `main` uses the declared input `name`: the matching parameter
     (camelCase -> snake_case) is read somewhere in the body, or
     `ctx.credential("name")` names it. `**kwargs`, `locals()`, a dynamic
-    `ctx.credential(x)` and any mention of RW_INPUTS_JSON count as using
+    `ctx.credential(x)` and any mention of RW_INPUTS_FILE or RW_INPUTS_JSON count as using
     everything. None when there is no parseable top-level `main`."""
     from .manifest import python_kwarg_name
 
@@ -717,7 +717,10 @@ def python_input_used(source: str, name: str) -> bool | None:
                     return True
                 if node.id == "locals":
                     return True
-            elif isinstance(node, ast.Constant) and node.value == "RW_INPUTS_JSON":
+            elif isinstance(node, ast.Constant) and node.value in (
+                "RW_INPUTS_FILE",
+                "RW_INPUTS_JSON",
+            ):
                 return True
             elif isinstance(node, ast.Call):
                 func = node.func
