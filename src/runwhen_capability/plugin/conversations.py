@@ -1,7 +1,7 @@
 """Conversation contracts and offline recorded round trips (RB8/CN9).
 
 Recordings never execute plugin scripts or contact the vendor. They contain the key
-fields returned by open and a recorded reply payload; both render the same template.
+fields returned by open and a recorded reply payload; both join the same ordered fields.
 """
 
 from __future__ import annotations
@@ -34,33 +34,35 @@ E_CONVERSATION_ROUNDTRIP = "E_CONVERSATION_ROUNDTRIP"
 E_CONVERSATION_SCHEMA = "E_CONVERSATION_SCHEMA"
 E_CONVERSATION_ABI = "E_CONVERSATION_ABI"
 E_CONVERSATION_POST_FIXTURE = "E_CONVERSATION_POST_FIXTURE"
-_FIELD = re.compile(r"{{ *([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*) *}}")
+_FIELD = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 
 
-def key_fields(template: str) -> list[str]:
-    """The fields of a literal template; expressions and malformed braces are refused."""
-    remainder = _FIELD.sub("", template)
-    fields = _FIELD.findall(template)
-    if not fields or "{" in remainder or "}" in remainder:
-        raise ValueError("key must contain {{field}} placeholders, without expressions")
-    return list(dict.fromkeys(fields))
+def key_fields(fields: list[str]) -> list[str]:
+    """Validate the connector's ordered top-level subject field names."""
+    if (
+        not isinstance(fields, list)
+        or not fields
+        or any(not isinstance(field, str) or not _FIELD.fullmatch(field) for field in fields)
+        or len(set(fields)) != len(fields)
+    ):
+        raise ValueError(
+            "subject key must be a nonempty ordered list of unique top-level field names"
+        )
+    return fields
 
 
-def render_key(template: str, values: dict) -> str:
-    """Render an opaque conversation key from scalar fields, without vendor rules."""
-    key_fields(template)
-
-    def replace(match: re.Match) -> str:
-        value: Any = values
-        for part in match[1].split("."):
-            if not isinstance(value, dict) or part not in value:
-                raise ValueError(f"key field {match[1]!r} is missing")
-            value = value[part]
-        if value is None or isinstance(value, (dict, list, bool)) or value == "":
-            raise ValueError(f"key field {match[1]!r} must be a nonempty string or number")
-        return str(value)
-
-    return _FIELD.sub(replace, template)
+def render_key(fields: list[str], values: dict) -> str:
+    """Join scalar subject fields in connector order, without vendor-specific rules."""
+    parts = []
+    for field in key_fields(fields):
+        value = values.get(field)
+        if not isinstance(value, (str, int, float)) or isinstance(value, bool) or value == "":
+            raise ValueError(f"key field {field!r} must be a nonempty string or number")
+        parts.append(str(value))
+    key = "/".join(parts)
+    if len(key) > 512:
+        raise ValueError("subject key exceeds 512 characters")
+    return key
 
 
 def _document(unit: SkillTree) -> dict:
@@ -71,18 +73,17 @@ def _document(unit: SkillTree) -> dict:
 
 
 def _target_schema(binding: dict) -> dict:
-    properties = {}
-    required = []
-    for name, notation in (binding.get("inputs") or {}).items():
-        notation = notation.strip()
-        optional = notation.endswith("?")
-        properties[name] = compile_schema_notation(notation[:-1] if optional else notation)
-        if not optional:
-            required.append(name)
-    schema = {"type": "object", "properties": properties, "additionalProperties": False}
-    if required:
-        schema["required"] = required
-    return schema
+    properties = copy.deepcopy(binding.get("target") or {})
+    for schema in properties.values():
+        _checked_validator(schema)
+    return {
+        "type": "object",
+        "properties": properties,
+        "required": [
+            name for name, schema in properties.items() if not schema.get("optional", False)
+        ],
+        "additionalProperties": False,
+    }
 
 
 def _abi_inputs(operation: str, binding: dict) -> dict:
@@ -135,7 +136,7 @@ def _abi_inputs(operation: str, binding: dict) -> dict:
             "required": True,
         },
     }
-    if operation == "open":
+    if operation in ("open", "send"):
         inputs["target"] = {"type": "object", "schema": _target_schema(binding), "required": True}
     else:
         subject = {
@@ -150,6 +151,8 @@ def _abi_inputs(operation: str, binding: dict) -> dict:
             "schema": {"type": "object", "additionalProperties": True},
             "required": True,
         }
+    if operation in ("post", "update", "reply"):
+        inputs["inReplyTo"] = {"type": "string", "required": False}
     return inputs
 
 
@@ -184,14 +187,14 @@ def conversation_task_inputs(unit: SkillTree, task: dict, doc: dict | None = Non
     """
     doc = _document(unit) if doc is None else doc
     expected = None
-    for operation in ("open", "post", "update"):
+    for operation in ("open", "post", "update", "reply", "send"):
         binding = doc.get(operation)
         if binding is None:
             continue
         for selected in binding:
             if selected["task"] != task.get("name"):
                 continue
-            inputs = _abi_inputs(operation, selected)
+            inputs = _abi_inputs(operation, {"target": doc.get("target", {})})
             if expected is not None and expected != inputs:
                 raise ValueError(
                     f"task {task.get('name')!r} binds incompatible conversation operations"
@@ -206,7 +209,9 @@ def conversation_task_inputs(unit: SkillTree, task: dict, doc: dict | None = Non
         if name not in expected or not isinstance(spec, dict):
             raise ValueError(f"task input {name!r} is not a reserved conversation ABI field")
         contract = expected[name]
-        if spec.get("type") != contract["type"] or spec.get("required", True) is not True:
+        if spec.get("type") != contract["type"] or spec.get("required", True) is not contract.get(
+            "required", True
+        ):
             raise ValueError(f"task input {name!r} conflicts with the required conversation ABI")
         for key, value in spec.items():
             if key in ("type", "required", "description", "examples"):
@@ -231,49 +236,85 @@ def _task_credentials(unit: SkillTree, task: dict) -> list[str]:
     return [item if isinstance(item, str) else item.get("type") for item in items]
 
 
-def _reply_open_tasks(unit: SkillTree, doc: dict) -> list[dict]:
-    """Open tasks whose resolved credential also has a listed post task.
-
-    Proofs apply to every such task, regardless of list order or auth methods.
-    Send-only tasks do not have conversation key outputs to prove.
-    """
-    tasks = {task["name"]: task for task in (unit.tasks or {}).get("tasks", [])}
-    post_types = {
-        credential
-        for binding in doc["post"]
-        if binding["task"] in tasks
-        for credential in _task_credentials(unit, tasks[binding["task"]])
-    }
-    return [
-        tasks[binding["task"]]
-        for binding in doc["open"]
-        if binding["task"] in tasks
-        and len(required := _task_credentials(unit, tasks[binding["task"]])) == 1
-        and required[0] in post_types
-    ]
-
-
-def _open_key_outputs(unit: SkillTree, doc: dict, task: dict) -> str | None:
+def _open_key_outputs(unit: SkillTree, subject: dict, task: dict) -> str | None:
     outputs = task.get("outputs") or {}
-    for field in key_fields(doc["key"]):
-        name, _, nested = field.partition(".")
-        if name not in outputs:
-            return f"key field {field!r} is absent from open outputs"
-        output = outputs[name]
-        if "schema" not in output:
-            return f"key field {field!r} has no open output schema"
-        value = _output_schema(unit, output)
-        value = _property_schema(value, nested) if nested else value
+    output = outputs.get("keyFields")
+    if not isinstance(output, dict) or "schema" not in output:
+        return "keyFields is absent from open outputs or has no schema"
+    schema = _output_schema(unit, output)
+    for field in subject["key"]:
+        value = _property_schema(schema, field)
         if value is None:
-            return f"key field {field!r} is absent from open output schema"
+            return f"key field {field!r} is absent from open keyFields output schema"
         if not _scalar_schema(value):
-            return f"key field {field!r} is not scalar in open output schema"
+            return f"key field {field!r} is not scalar in open keyFields output schema"
     return None
+
+
+def _subject(tree: PluginTree, doc: dict) -> dict:
+    subjects = tree.connectors.get(doc.get("connector"), {}).get("subjects")
+    if not isinstance(subjects, dict):
+        return {}
+    subject = subjects.get(doc.get("subject"))
+    return subject if isinstance(subject, dict) else {}
+
+
+def _subject_events(tree: PluginTree, connector: str, subject: str):
+    for unit in tree.units.values():
+        if unit.kind == "event" and "event.yaml" in unit.files:
+            event = load_yaml(unit.files["event.yaml"].decode("utf-8"))
+            if (
+                isinstance(event, dict)
+                and event.get("connector") == connector
+                and event.get("subject") == subject
+            ):
+                yield unit, event
+
+
+def validate_subjects(tree: PluginTree) -> list[Diagnostic]:
+    problems = []
+    for unit in tree.units.values():
+        if unit.kind != "event" or "event.yaml" not in unit.files:
+            continue
+        try:
+            event = load_yaml(unit.files["event.yaml"].decode("utf-8"))
+        except (ValueError, UnicodeError, yaml.YAMLError):
+            continue  # The event validator reports malformed documents.
+        if not isinstance(event, dict) or not event.get("subject"):
+            continue
+        subject = _subject(tree, event)
+        if not subject:
+            # Only locally owned connectors can declare their subjects.
+            if event.get("connector") in tree.connectors:
+                problems.append(
+                    Diagnostic(
+                        code="E_SUBJECT",
+                        file=unit.base + "event.yaml",
+                        message=f"subject {event['subject']!r} is not declared by connector",
+                    )
+                )
+            continue
+        try:
+            payload = json.loads(unit.files[posixpath.normpath(event["payloadSchema"])])
+            _checked_validator(payload)
+            for field in subject["key"]:
+                value = _property_schema(payload, field)
+                if value is None or not _scalar_schema(value):
+                    raise ValueError(f"key field {field!r} must be scalar in event payloadSchema")
+            if subject.get("message") and _property_schema(payload, subject["message"]) is None:
+                raise ValueError(
+                    f"message field {subject['message']!r} is absent from event payloadSchema"
+                )
+        except (KeyError, ValueError, TypeError, UnicodeError, SchemaError) as exc:
+            problems.append(
+                Diagnostic(code="E_SUBJECT", file=unit.base + "event.yaml", message=str(exc))
+            )
+    return problems
 
 
 def validate_conversations(tree: PluginTree) -> list[Diagnostic]:
     """Validate definitions, task bindings and every required recorded fixture."""
-    problems = []
+    problems = validate_subjects(tree)
     for unit in tree.units.values():
         if unit.kind != "conversation":
             continue
@@ -288,6 +329,13 @@ def validate_conversations(tree: PluginTree) -> list[Diagnostic]:
         except (KeyError, ValueError, UnicodeError, yaml.YAMLError) as exc:
             bad(E_CONVERSATION, f"cannot load conversation.yaml: {exc}")
             continue
+        if doc.get("apiVersion") != "runwhen.com/conversation/v2":
+            bad(
+                E_CONVERSATION,
+                "conversation/v1 is unsupported; use conversation/v2 with connector subjects, "
+                "title and target",
+            )
+            continue
         violations = validate("conversation", doc)
         if violations:
             for violation in violations:
@@ -300,10 +348,9 @@ def validate_conversations(tree: PluginTree) -> list[Diagnostic]:
                     )
                 )
             continue
-        try:
-            key_fields(doc["key"])
-        except ValueError as exc:
-            bad(E_CONVERSATION, str(exc))
+        subject = _subject(tree, doc)
+        if not subject:
+            bad(E_CONVERSATION, f"subject {doc['subject']!r} is not declared by connector")
             continue
         task_items = (unit.tasks or {}).get("tasks", [])
         tasks = {
@@ -314,7 +361,7 @@ def validate_conversations(tree: PluginTree) -> list[Diagnostic]:
         connector = tree.connectors.get(doc["connector"], {})
         credential_types = connector.get("credentialTypes") or {}
         operation_credentials = {}
-        for operation in ("open", "post", "update"):
+        for operation in ("open", "post", "update", "reply", "send"):
             bindings = doc.get(operation)
             if bindings is None:
                 continue
@@ -369,8 +416,6 @@ def validate_conversations(tree: PluginTree) -> list[Diagnostic]:
                 continue
             if matched == set(operation_credentials):
                 usable = True
-            elif matched == {"open"} and "post" in operation_credentials:
-                usable = True
             else:
                 bad(
                     E_CONVERSATION,
@@ -385,10 +430,15 @@ def validate_conversations(tree: PluginTree) -> list[Diagnostic]:
             except (KeyError, TypeError, ValueError, SchemaError) as exc:
                 bad(E_CONVERSATION_ABI, str(exc), at=unit.base + "tasks.yaml")
         open_validators = []
-        reply_validator = None
+        reply_validators = []
         try:
-            for opened_task in _reply_open_tasks(unit, doc):
-                _open_key_outputs(unit, doc, opened_task)
+            for binding in doc["open"]:
+                opened_task = tasks.get(binding["task"])
+                if opened_task is None:
+                    continue
+                reason = _open_key_outputs(unit, subject, opened_task)
+                if reason:
+                    bad(E_CONVERSATION_SCHEMA, reason)
                 outputs = opened_task.get("outputs") or {}
                 if isinstance(outputs, dict):
                     for name, output in outputs.items():
@@ -396,15 +446,14 @@ def validate_conversations(tree: PluginTree) -> list[Diagnostic]:
                             open_validators.append(
                                 (name, _checked_validator(_output_schema(unit, output)))
                             )
-            event_unit, event = _reply_event(tree, doc)
-            if event_unit is not None and event.get("payloadSchema"):
-                payload = json.loads(event_unit.files[posixpath.normpath(event["payloadSchema"])])
-                validator = _checked_validator(payload)
-                if (
-                    event.get("connector") == doc["connector"]
-                    and event.get("subject") == doc["subject"]
-                ):
-                    reply_validator = validator
+            matching_events = list(_subject_events(tree, doc["connector"], doc["subject"]))
+            reply_validators = []
+            for event_unit, event in matching_events:
+                if event.get("payloadSchema"):
+                    payload = json.loads(
+                        event_unit.files[posixpath.normpath(event["payloadSchema"])]
+                    )
+                    reply_validators.append(_checked_validator(payload))
         except (KeyError, TypeError, ValueError, UnicodeError, yaml.YAMLError, SchemaError) as exc:
             bad(E_CONVERSATION_SCHEMA, f"invalid conversation output or reply schema: {exc}")
         recordings = sorted(
@@ -426,9 +475,13 @@ def validate_conversations(tree: PluginTree) -> list[Diagnostic]:
                 for name, validator in open_validators:
                     if name in opened:
                         validator.validate(opened[name])
-                if reply_validator is not None:
-                    reply_validator.validate(reply)
-                if render_key(doc["key"], opened) != render_key(doc["key"], reply):
+                if reply_validators and not any(
+                    validator.is_valid(reply) for validator in reply_validators
+                ):
+                    raise ValueError("reply payload does not match a subject event payloadSchema")
+                if render_key(subject["key"], opened["keyFields"]) != render_key(
+                    subject["key"], reply
+                ):
                     raise ValueError("open outputs and reply payload render different keys")
             except (
                 KeyError,
@@ -456,7 +509,7 @@ def validate_conversations(tree: PluginTree) -> list[Diagnostic]:
 def _has_empty_state_post(unit: SkillTree, doc: dict, task: dict, binding: dict) -> bool:
     from .fixtures import SCENARIO_SCHEMA
 
-    inputs = _abi_inputs("post", binding)
+    inputs = _abi_inputs("post", {"target": doc.get("target", {})})
     schema = {
         "type": "object",
         "properties": {
@@ -465,7 +518,7 @@ def _has_empty_state_post(unit: SkillTree, doc: dict, task: dict, binding: dict)
             else compile_schema_notation(declaration["type"])
             for name, declaration in inputs.items()
         },
-        "required": list(inputs),
+        "required": [name for name, spec in inputs.items() if spec.get("required", True)],
         "additionalProperties": False,
     }
     for path, data in unit.files.items():
@@ -536,43 +589,9 @@ def _scalar_schema(schema: dict) -> bool:
     return bool(kinds) and all(kind in ("string", "integer", "number") for kind in kinds)
 
 
-def _reply_event(tree: PluginTree, doc: dict) -> tuple[SkillTree | None, dict]:
-    name = (doc.get("replies") or {}).get("event")
-    for unit in tree.units.values():
-        if unit.kind != "event" or "event.yaml" not in unit.files:
-            continue
-        event = load_yaml(unit.files["event.yaml"].decode("utf-8"))
-        if isinstance(event, dict) and event.get("name") == name:
-            return unit, event
-    return None, {}
-
-
 def _replyability(tree: PluginTree, unit: SkillTree, doc: dict) -> str | None:
-    replies = doc.get("replies")
-    if not replies:
-        return "no reply event declared"
-    event_unit, event = _reply_event(tree, doc)
-    if event_unit is None:
-        return "reply event is absent"
-    if event["connector"] != doc["connector"] or event["subject"] != doc["subject"]:
-        return "reply event connector or subject differs"
-    payload_path = event.get("payloadSchema")
-    if not payload_path:
-        return "reply event has no payload schema"
-    payload = json.loads(event_unit.files[posixpath.normpath(payload_path)])
-    for field in key_fields(doc["key"]):
-        reply_schema = _property_schema(payload, field)
-        if reply_schema is None:
-            return f"key field {field!r} is absent from reply payload schema"
-        if not _scalar_schema(reply_schema):
-            return f"key field {field!r} is not scalar in reply payload schema"
-    opened = _reply_open_tasks(unit, doc)
-    if not opened:
-        return "no open task has a matching post credential type"
-    for task in opened:
-        reason = _open_key_outputs(unit, doc, task)
-        if reason:
-            return reason
+    if not list(_subject_events(tree, doc["connector"], doc["subject"])):
+        return "no event for the conversation subject"
     return None
 
 
@@ -603,7 +622,7 @@ def compile_conversations(tree: PluginTree, plugin_name: str) -> dict:
                     }
                     for binding in doc[operation]
                 ]
-                for operation in ("open", "post", "update")
+                for operation in ("open", "post", "update", "reply")
                 if operation in doc
             },
         }

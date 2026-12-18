@@ -1,23 +1,18 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://schemas.runwhen.com/conversation/v1.json",
+  "$id": "https://schemas.runwhen.com/conversation/v2.json",
   "title": "Conversation",
   "description": "Flat conversations/<name>/conversation.yaml contract (RB8/CN9).",
   "type": "object",
   "properties": {
     "apiVersion": {
-      "const": "runwhen.com/conversation/v1"
+      "const": "runwhen.com/conversation/v2"
     },
     "connector": {
       "$ref": "https://schemas.runwhen.com/common/v1.json#/$defs/slug"
     },
     "subject": {
       "$ref": "https://schemas.runwhen.com/common/v1.json#/$defs/slug"
-    },
-    "key": {
-      "type": "string",
-      "minLength": 1,
-      "maxLength": 1024
     },
     "open": {
       "type": "array",
@@ -40,20 +35,6 @@
         "$ref": "#/$defs/binding"
       }
     },
-    "replies": {
-      "type": "object",
-      "properties": {
-        "event": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 64
-        }
-      },
-      "required": [
-        "event"
-      ],
-      "additionalProperties": false
-    },
     "effects": {
       "type": "array",
       "items": {
@@ -62,16 +43,34 @@
         "maxLength": 1024
       },
       "minItems": 1
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "target": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object"
+      }
+    },
+    "reply": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/binding"
+      }
     }
   },
   "required": [
     "apiVersion",
     "connector",
     "subject",
-    "key",
+    "title",
+    "target",
     "open",
-    "post",
-    "effects"
+    "post"
   ],
   "additionalProperties": false,
   "$defs": {
@@ -80,12 +79,6 @@
       "properties": {
         "task": {
           "$ref": "https://schemas.runwhen.com/common/v1.json#/$defs/slug"
-        },
-        "inputs": {
-          "type": "object",
-          "additionalProperties": {
-            "type": "string"
-          }
         }
       },
       "required": [

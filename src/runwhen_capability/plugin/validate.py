@@ -154,6 +154,7 @@ from ..custom.schema_notation import SchemaNotationError, compile_schema_notatio
 from ..events import E_EVENT, EVENT_FILE, EventSpec, load_event_files
 from .conversations import validate_conversations
 from .layout import UNIT_KINDS, bound_connector
+from .notifications import validate_notifications
 from .semver import satisfies
 from .tree import (
     AGENT_FILES,
@@ -513,6 +514,7 @@ class _Validator:
         self.check_rule_budget()
         self.check_events()
         self.out.extend(validate_conversations(tree))
+        self.out.extend(validate_notifications(tree))
         self.check_agents()
         self.check_connections()
         return self.out

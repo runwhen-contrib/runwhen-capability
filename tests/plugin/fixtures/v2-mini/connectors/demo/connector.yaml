@@ -13,3 +13,5 @@ authMethods:
 permissions:
   schema: ./schemas/rule.json
 check: check-permissions
+subjects:
+  widget: {title: Widget, key: [id]}

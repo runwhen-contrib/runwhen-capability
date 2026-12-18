@@ -11,7 +11,7 @@ readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
 dependencies = [
-    "pydantic>=2,<3",
+    "pydantic[email]>=2,<3",
     "PyYAML>=6",
     "requests>=2.31",
     # An early 413/503 relay response is only readable mid-upload on urllib3 2.x.

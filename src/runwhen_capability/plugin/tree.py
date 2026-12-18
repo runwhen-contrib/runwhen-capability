@@ -77,18 +77,22 @@ V2_FILES = {
     ),
     "events": frozenset({"event.yaml", "tasks.yaml"}),
     "conversations": frozenset({"conversation.yaml", "tasks.yaml"}),
+    "notifications": frozenset({"notification.yaml", "tasks.yaml"}),
 }
 V2_DIRS = {
     "connectors": frozenset({"scripts", "lib", "auth", "schemas", "tests"}),
     "discovery": frozenset({"scripts", "lib", "schemas", "tests"}),
     "events": frozenset({"scripts", "lib", "schemas", "tests"}),
     "conversations": frozenset({"scripts", "lib", "schemas", "tests"}),
+    "notifications": frozenset({"scripts", "lib", "schemas", "tests"}),
 }
 TEMPLATE_AGENTS = "templates/agents"
 _CONNECTOR_DIRS = frozenset({"schemas", "auth"})
 # agents/<name>/: a plugin's agent template (D149). The name is checked by the validator.
 AGENT_FILES = ("agent.md", "subscriptions.yaml", "params.yaml")
-_SKILL_DIR_REL = re.compile(r"(skills|connectors|discovery|events|conversations)/[^/]+/")
+_SKILL_DIR_REL = re.compile(
+    r"(skills|connectors|discovery|events|conversations|notifications)/[^/]+/"
+)
 
 
 @dataclass(frozen=True)

@@ -12,7 +12,7 @@ the schema with `-` and `.` turned into `_` (`rw.access.v1` -> `rw_access_v1.py`
 
 datamodel-code-generator cannot resolve the schemas' `$id` URLs without the
 network, so it runs on a temporary copy where every
-`https://schemas.runwhen.com/<name>/v1.json` reference is the relative file of
+`https://schemas.runwhen.com/<name>/vN.json` reference is the relative file of
 that schema. The JSON Schema stays the authority: the models are a convenience
 and are looser where the generator cannot express a keyword (`if/then`, `not`,
 `unevaluatedProperties`, rules across fields).
@@ -70,7 +70,7 @@ CODEGEN_ARGS = [
     "builtin",
 ]
 
-_REF = re.compile(r'https://schemas\.runwhen\.com/([^/"#]+)/v1\.json')
+_REF = re.compile(r'https://schemas\.runwhen\.com/([^/"#]+)/v[0-9]+\.json')
 
 
 def module_name(schema_name: str) -> str:
