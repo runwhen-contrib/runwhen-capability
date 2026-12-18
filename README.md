@@ -462,3 +462,8 @@ builds the wheel and sdist, and attaches them to a GitHub Release. Nothing is pu
 ## License
 
 Apache-2.0.
+
+### Plugin messaging author guide
+
+- [Subjects and keys](contracts/subjects-and-keys.md)
+- [Conversations and notifications](contracts/conversations.md)

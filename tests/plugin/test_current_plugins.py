@@ -11,7 +11,8 @@ from pathlib import Path
 
 import pytest
 
-from runwhen_capability.plugin import compile_tree, load_dir, validate_tree
+from runwhen_capability.contracts import load_yaml
+from runwhen_capability.plugin import PluginInvalid, compile_tree, load_dir, validate_tree
 
 PLUGIN_NAMES = (
     "alertmanager",
@@ -66,6 +67,30 @@ def test_public_plugin_inventory_is_complete():
 def test_every_current_plugin_loads_unchanged(name):
     tree = load_dir(content_root() / name)
     problems = [d for d in validate_tree(tree) if d.severity == "error"]
+    legacy_conversations = any(
+        unit.kind == "conversation"
+        and load_yaml(unit.files["conversation.yaml"].decode()).get("apiVersion")
+        == "runwhen.com/conversation/v1"
+        for unit in tree.units.values()
+    )
+    undeclared_subjects = any(
+        unit.kind == "event"
+        and (event := load_yaml(unit.files["event.yaml"].decode())).get("subject")
+        and event.get("connector") in tree.connectors
+        and event["subject"] not in (tree.connectors[event["connector"]].get("subjects") or {})
+        for unit in tree.units.values()
+    )
+    if legacy_conversations or undeclared_subjects:
+        # These immutable recordings predate the intentionally breaking messaging contract.
+        assert problems
+        assert all(problem.code in {"E_CONVERSATION", "E_SUBJECT"} for problem in problems)
+        if legacy_conversations:
+            assert any(
+                "conversation/v2 with connector subjects" in problem.message for problem in problems
+            )
+        with pytest.raises(PluginInvalid):
+            compile_tree(tree)
+        return
     assert problems == [], "\n".join(f"{d.file}: {d.message}" for d in problems)
     compiled = compile_tree(tree)
     assert compiled["plugin"]["name"] == name

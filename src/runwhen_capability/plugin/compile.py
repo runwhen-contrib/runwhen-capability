@@ -44,6 +44,7 @@ from ..custom.schema_notation import compile_schema_notation
 from . import PluginInvalid
 from .conversations import compile_conversations, conversation_task_inputs
 from .layout import bound_connector
+from .notifications import compile_notifications, notification_task_inputs
 from .tree import PluginTree, SkillTree, load_entries
 from .validate import E_PLUGIN_MISSING, validate_tree
 
@@ -144,6 +145,9 @@ def compile_tree(
     conversations = compile_conversations(tree, plugin_name)
     if conversations:
         doc["conversations"] = conversations
+    notifications = compile_notifications(tree, plugin_name)
+    if notifications:
+        doc["notifications"] = notifications
     check("compiled-plugin", doc)
     return doc
 
@@ -253,7 +257,7 @@ def _compile_tasks(tree: PluginTree, plugin_name: str, skill: SkillTree) -> list
         }
         binding = (
             bound_connector(tree, skill, task)
-            if skill.kind == "conversation"
+            if skill.kind in ("conversation", "notification")
             else doc.get("connector") or runwhen.get("connector")
         )
         if isinstance(binding, str):
@@ -265,8 +269,8 @@ def _compile_tasks(tree: PluginTree, plugin_name: str, skill: SkillTree) -> list
         for key in ("role", "appliesTo"):
             if key in runwhen:
                 out[key] = copy.deepcopy(runwhen[key])
-        if skill.kind == "conversation":
-            out["role"] = "conversation"
+        if skill.kind in ("conversation", "notification"):
+            out["role"] = skill.kind
         out["readOnly"] = task["readOnly"]
         if task.get("explore") is True:
             out["explore"] = True
@@ -293,8 +297,12 @@ def _compile_tasks(tree: PluginTree, plugin_name: str, skill: SkillTree) -> list
             spec = copy.deepcopy(spec)
             spec["required"] = spec.get("required", "default" not in spec)
             inputs[name] = spec
-        if skill.kind == "conversation":
-            inputs = conversation_task_inputs(skill, task) or inputs
+        if skill.kind in ("conversation", "notification"):
+            inputs = (
+                notification_task_inputs(skill, task)
+                if skill.kind == "notification"
+                else conversation_task_inputs(skill, task)
+            ) or inputs
         out["inputs"] = inputs
         out["inputSchema"] = _input_schema(tree, base, inputs)
         out["outputs"], schema_files = _compile_outputs(tree, base, task.get("outputs") or {})

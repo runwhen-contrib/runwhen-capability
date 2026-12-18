@@ -33,7 +33,8 @@ bundle.py's _execute() for exactly what it sets:
 
     RW_TASK_FILE         absolute path to the .py file to run
     RW_FUNC              the function to call (default "main")
-    RW_INPUTS_JSON       inputs, JSON-encoded
+    RW_INPUTS_FILE       private JSON inputs file (preferred)
+    RW_INPUTS_JSON       legacy inputs, JSON-encoded
     RW_OUTPUT_FD         the private fd to write wire events to
     RW_WORKDIR           Context.workdir
     RW_CAPABILITY        Context.capability
@@ -88,6 +89,7 @@ _WRAPPER_ONLY_ENV = (
     "RW_TASK_FILE",
     "RW_FUNC",
     "RW_INPUTS_JSON",
+    "RW_INPUTS_FILE",
     "RW_CREDENTIALS_FILE",
     "RW_ALLOW_ANONYMOUS",
 )
@@ -103,10 +105,17 @@ def _read_credentials() -> dict[str, str]:
         Path(path).unlink(missing_ok=True)
 
 
+def _read_inputs() -> dict:
+    path = os.environ.get("RW_INPUTS_FILE")
+    if path:
+        return json.loads(Path(path).read_text(encoding="utf-8"))
+    return json.loads(os.environ.get("RW_INPUTS_JSON", "{}"))
+
+
 def main() -> int:
     task_file = Path(os.environ["RW_TASK_FILE"])
     func_name = os.environ.get("RW_FUNC", "main")
-    inputs = json.loads(os.environ.get("RW_INPUTS_JSON", "{}"))
+    inputs = _read_inputs()
     output_fd = int(os.environ["RW_OUTPUT_FD"])
     credentials = _read_credentials()
     allow_anonymous = os.environ.get("RW_ALLOW_ANONYMOUS") == "1"

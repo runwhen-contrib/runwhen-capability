@@ -3,18 +3,11 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, RootModel
 
 from . import common
-
-
-class Replies(BaseModel):
-    model_config = ConfigDict(
-        extra="forbid",
-    )
-    event: str = Field(..., max_length=64, min_length=1)
 
 
 class Effect(RootModel[str]):
@@ -26,7 +19,6 @@ class Binding(BaseModel):
         extra="forbid",
     )
     task: common.Slug
-    inputs: dict[str, str] | None = None
 
 
 class Conversation(BaseModel):
@@ -37,12 +29,13 @@ class Conversation(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
     )
-    apiVersion: Literal["runwhen.com/conversation/v1"]
+    apiVersion: Literal["runwhen.com/conversation/v2"]
     connector: common.Slug
     subject: common.Slug
-    key: str = Field(..., max_length=1024, min_length=1)
     open: list[Binding] = Field(..., min_length=1)
     post: list[Binding] = Field(..., min_length=1)
     update: list[Binding] | None = Field(None, min_length=1)
-    replies: Replies | None = None
-    effects: list[Effect] = Field(..., min_length=1)
+    effects: list[Effect] | None = Field(None, min_length=1)
+    title: str = Field(..., max_length=128, min_length=1)
+    target: dict[str, dict[str, Any]]
+    reply: list[Binding] | None = Field(None, min_length=1)

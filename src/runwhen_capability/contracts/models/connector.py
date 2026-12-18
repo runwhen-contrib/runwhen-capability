@@ -160,6 +160,19 @@ class DiscoveryItem(BaseModel):
     schedule: str | None = Field(None, max_length=64, min_length=1)
 
 
+class KeyItem(RootModel[str]):
+    root: str = Field(..., max_length=128, pattern="^[A-Za-z_][A-Za-z0-9_]*$")
+
+
+class Subjects(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    title: str = Field(..., max_length=128, min_length=1)
+    key: list[KeyItem] = Field(..., min_length=1)
+    message: str | None = Field(None, max_length=128, pattern="^[A-Za-z_][A-Za-z0-9_]*$")
+
+
 class InItem(RootModel[str]):
     root: str = Field(..., max_length=128, min_length=1)
 
@@ -535,3 +548,6 @@ class Connector(BaseModel):
     labels: list[Label] | None = None
     principal: Principal1 | None = None
     discovery: list[DiscoveryItem] | None = None
+    subjects: dict[constr(max_length=64, pattern=r"^[a-z0-9]+(-[a-z0-9]+)*$"), Subjects] | None = (
+        None
+    )

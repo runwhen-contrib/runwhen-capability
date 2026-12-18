@@ -149,6 +149,193 @@
             "type": "boolean",
             "default": false,
             "description": "Opt in to superseding pending opening/update episodes with newer direct updates; retain occurrence history and active work. A source-provided subject.external_id identifies accepted revisions."
+          },
+          "conversations": {
+            "type": "array",
+            "items": {
+              "oneOf": [
+                {
+                  "const": "source"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "source": {
+                      "oneOf": [
+                        {
+                          "const": true
+                        },
+                        {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      ]
+                    },
+                    "progress": {
+                      "type": "boolean",
+                      "default": true
+                    }
+                  },
+                  "required": [
+                    "source"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "progress": {
+                      "type": "boolean",
+                      "default": true
+                    },
+                    "replyWindow": {
+                      "type": "string",
+                      "pattern": "^[1-9][0-9]*(s|m|h|d)$",
+                      "default": "7d"
+                    }
+                  },
+                  "patternProperties": {
+                    "^[a-z0-9]+(-[a-z0-9]+)*/[a-z0-9]+(-[a-z0-9]+)*$": {
+                      "type": "object"
+                    }
+                  },
+                  "minProperties": 1,
+                  "maxProperties": 3,
+                  "additionalProperties": false,
+                  "allOf": [
+                    {
+                      "not": {
+                        "propertyNames": {
+                          "enum": [
+                            "progress",
+                            "replyWindow"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "if": {
+                        "required": [
+                          "progress"
+                        ]
+                      },
+                      "then": {
+                        "if": {
+                          "required": [
+                            "replyWindow"
+                          ]
+                        },
+                        "then": {
+                          "maxProperties": 3
+                        },
+                        "else": {
+                          "maxProperties": 2
+                        }
+                      },
+                      "else": {
+                        "if": {
+                          "required": [
+                            "replyWindow"
+                          ]
+                        },
+                        "then": {
+                          "maxProperties": 2
+                        },
+                        "else": {
+                          "maxProperties": 1
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "notifications": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "email": {
+                  "type": "object",
+                  "properties": {
+                    "to": {
+                      "type": "array",
+                      "minItems": 1,
+                      "items": {
+                        "oneOf": [
+                          {
+                            "type": "string",
+                            "format": "email"
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "group": {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            },
+                            "required": [
+                              "group"
+                            ],
+                            "additionalProperties": false
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "to"
+                  ],
+                  "additionalProperties": false
+                },
+                "when": {
+                  "enum": [
+                    "always",
+                    "changed",
+                    "failed"
+                  ]
+                }
+              },
+              "patternProperties": {
+                "^[a-z0-9]+(-[a-z0-9]+)*/[a-z0-9]+(-[a-z0-9]+)*$": {
+                  "type": "object"
+                }
+              },
+              "minProperties": 1,
+              "maxProperties": 2,
+              "additionalProperties": false,
+              "allOf": [
+                {
+                  "not": {
+                    "required": [
+                      "when"
+                    ],
+                    "maxProperties": 1
+                  }
+                },
+                {
+                  "if": {
+                    "required": [
+                      "when"
+                    ]
+                  },
+                  "then": {
+                    "minProperties": 2,
+                    "maxProperties": 2
+                  },
+                  "else": {
+                    "maxProperties": 1
+                  }
+                }
+              ]
+            }
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
           }
         },
         "additionalProperties": false,
@@ -184,10 +371,357 @@
           },
           "enabled": {
             "type": "boolean"
+          },
+          "conversations": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "progress": {
+                  "type": "boolean",
+                  "default": true
+                },
+                "replyWindow": {
+                  "type": "string",
+                  "pattern": "^[1-9][0-9]*(s|m|h|d)$",
+                  "default": "7d"
+                }
+              },
+              "patternProperties": {
+                "^[a-z0-9]+(-[a-z0-9]+)*/[a-z0-9]+(-[a-z0-9]+)*$": {
+                  "type": "object"
+                }
+              },
+              "minProperties": 1,
+              "maxProperties": 3,
+              "additionalProperties": false,
+              "allOf": [
+                {
+                  "not": {
+                    "propertyNames": {
+                      "enum": [
+                        "progress",
+                        "replyWindow"
+                      ]
+                    }
+                  }
+                },
+                {
+                  "if": {
+                    "required": [
+                      "progress"
+                    ]
+                  },
+                  "then": {
+                    "if": {
+                      "required": [
+                        "replyWindow"
+                      ]
+                    },
+                    "then": {
+                      "maxProperties": 3
+                    },
+                    "else": {
+                      "maxProperties": 2
+                    }
+                  },
+                  "else": {
+                    "if": {
+                      "required": [
+                        "replyWindow"
+                      ]
+                    },
+                    "then": {
+                      "maxProperties": 2
+                    },
+                    "else": {
+                      "maxProperties": 1
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          "notifications": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "email": {
+                  "type": "object",
+                  "properties": {
+                    "to": {
+                      "type": "array",
+                      "minItems": 1,
+                      "items": {
+                        "oneOf": [
+                          {
+                            "type": "string",
+                            "format": "email"
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "group": {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            },
+                            "required": [
+                              "group"
+                            ],
+                            "additionalProperties": false
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "to"
+                  ],
+                  "additionalProperties": false
+                },
+                "when": {
+                  "enum": [
+                    "always",
+                    "changed",
+                    "failed"
+                  ]
+                }
+              },
+              "patternProperties": {
+                "^[a-z0-9]+(-[a-z0-9]+)*/[a-z0-9]+(-[a-z0-9]+)*$": {
+                  "type": "object"
+                }
+              },
+              "minProperties": 1,
+              "maxProperties": 2,
+              "additionalProperties": false,
+              "allOf": [
+                {
+                  "not": {
+                    "required": [
+                      "when"
+                    ],
+                    "maxProperties": 1
+                  }
+                },
+                {
+                  "if": {
+                    "required": [
+                      "when"
+                    ]
+                  },
+                  "then": {
+                    "minProperties": 2,
+                    "maxProperties": 2
+                  },
+                  "else": {
+                    "maxProperties": 1
+                  }
+                }
+              ]
+            }
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "session": {
+            "enum": [
+              "continuous",
+              "fresh"
+            ]
           }
         },
         "required": [
           "schedule"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "prompt": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8192
+          },
+          "mode": {
+            "const": "workspace.unattended"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "conversations": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "progress": {
+                  "type": "boolean",
+                  "default": true
+                },
+                "replyWindow": {
+                  "type": "string",
+                  "pattern": "^[1-9][0-9]*(s|m|h|d)$",
+                  "default": "7d"
+                }
+              },
+              "patternProperties": {
+                "^[a-z0-9]+(-[a-z0-9]+)*/[a-z0-9]+(-[a-z0-9]+)*$": {
+                  "type": "object"
+                }
+              },
+              "minProperties": 1,
+              "maxProperties": 3,
+              "additionalProperties": false,
+              "allOf": [
+                {
+                  "not": {
+                    "propertyNames": {
+                      "enum": [
+                        "progress",
+                        "replyWindow"
+                      ]
+                    }
+                  }
+                },
+                {
+                  "if": {
+                    "required": [
+                      "progress"
+                    ]
+                  },
+                  "then": {
+                    "if": {
+                      "required": [
+                        "replyWindow"
+                      ]
+                    },
+                    "then": {
+                      "maxProperties": 3
+                    },
+                    "else": {
+                      "maxProperties": 2
+                    }
+                  },
+                  "else": {
+                    "if": {
+                      "required": [
+                        "replyWindow"
+                      ]
+                    },
+                    "then": {
+                      "maxProperties": 2
+                    },
+                    "else": {
+                      "maxProperties": 1
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          "notifications": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "email": {
+                  "type": "object",
+                  "properties": {
+                    "to": {
+                      "type": "array",
+                      "minItems": 1,
+                      "items": {
+                        "oneOf": [
+                          {
+                            "type": "string",
+                            "format": "email"
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "group": {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            },
+                            "required": [
+                              "group"
+                            ],
+                            "additionalProperties": false
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "to"
+                  ],
+                  "additionalProperties": false
+                },
+                "when": {
+                  "enum": [
+                    "always",
+                    "changed",
+                    "failed"
+                  ]
+                }
+              },
+              "patternProperties": {
+                "^[a-z0-9]+(-[a-z0-9]+)*/[a-z0-9]+(-[a-z0-9]+)*$": {
+                  "type": "object"
+                }
+              },
+              "minProperties": 1,
+              "maxProperties": 2,
+              "additionalProperties": false,
+              "allOf": [
+                {
+                  "not": {
+                    "required": [
+                      "when"
+                    ],
+                    "maxProperties": 1
+                  }
+                },
+                {
+                  "if": {
+                    "required": [
+                      "when"
+                    ]
+                  },
+                  "then": {
+                    "minProperties": 2,
+                    "maxProperties": 2
+                  },
+                  "else": {
+                    "maxProperties": 1
+                  }
+                }
+              ]
+            }
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "session": {
+            "enum": [
+              "continuous",
+              "fresh"
+            ]
+          },
+          "manual": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "manual"
         ],
         "additionalProperties": false
       }

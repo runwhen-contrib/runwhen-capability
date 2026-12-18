@@ -1,0 +1,7 @@
+# source: synthetic notification authoring contract
+apiVersion: runwhen.com/notification/v1
+connector: slack
+title: Slack incoming webhook
+target: {}
+send: [{task: send}]
+format: {style: summary-then-link, maxChars: 3500}

@@ -1,0 +1,76 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.runwhen.com/notification/v1.json",
+  "title": "Notification",
+  "description": "One-way notifications/<name>/notification.yaml contract.",
+  "type": "object",
+  "properties": {
+    "connector": {
+      "$ref": "https://schemas.runwhen.com/common/v1.json#/$defs/slug"
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "target": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object"
+      }
+    },
+    "apiVersion": {
+      "const": "runwhen.com/notification/v1"
+    },
+    "send": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/binding"
+      }
+    },
+    "format": {
+      "type": "object",
+      "properties": {
+        "style": {
+          "enum": [
+            "summary-then-link"
+          ]
+        },
+        "maxChars": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100000
+        }
+      },
+      "required": [
+        "style",
+        "maxChars"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "apiVersion",
+    "connector",
+    "title",
+    "target",
+    "send",
+    "format"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "binding": {
+      "type": "object",
+      "properties": {
+        "task": {
+          "$ref": "https://schemas.runwhen.com/common/v1.json#/$defs/slug"
+        }
+      },
+      "required": [
+        "task"
+      ],
+      "additionalProperties": false
+    }
+  }
+}
