@@ -21,6 +21,8 @@ Agent triggers, event envelopes and agent templates (agent-package INTERFACE 1, 
 
 ### Added
 
+- The `file` credential reference kind (RunWhen Desktop host logins, e.g. `host:kube-context/<name>`) is accepted again in connections, auth plans and leases. A `file` reference requires `ref` and rejects `fieldRefs`.
+
 - Agent subscriptions accept an optional `concurrency` on event, schedule and manual entries: the most runs of that subscription working at once, a whole number from 1 to 20 (default 1). A delivery over the cap is recorded as a skipped run and dropped, not queued. Chat entries reject it.
 
 - Conversation message envelopes accept optional harness `outcome` (`success`, `neutral`, `cancelled`, final messages only), `revision` (up to 255 characters), and `author` (`id`, optional `name`) fields. The compiled ABI validates these fields on every conversation operation.
