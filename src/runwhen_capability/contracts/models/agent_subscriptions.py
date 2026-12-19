@@ -158,6 +158,12 @@ class AgentSubscriptions4(BaseModel):
     prompt: str | None = Field(None, max_length=8192, min_length=1)
     mode: Literal["workspace.unattended"] | None = None
     enabled: bool | None = None
+    concurrency: int | None = Field(
+        1,
+        description="The most runs of this subscription working at once. A delivery over the cap is recorded as a skipped run and dropped, not queued. Updates to a subject that already has an open run are not counted against it.",
+        ge=1,
+        le=20,
+    )
     conversations: list[Conversation] | None = None
     notifications: list[Notification2] | None = None
     name: str | None = Field(None, max_length=128, min_length=1)
@@ -186,6 +192,12 @@ class AgentSubscriptions5(BaseModel):
     prompt: str | None = Field(None, max_length=8192, min_length=1)
     mode: Literal["workspace.unattended"] | None = None
     enabled: bool | None = None
+    concurrency: int | None = Field(
+        1,
+        description="The most runs of this subscription working at once. A delivery over the cap is recorded as a skipped run and dropped, not queued. Updates to a subject that already has an open run are not counted against it.",
+        ge=1,
+        le=20,
+    )
     conversations: list[Conversation] | None = None
     notifications: list[Notification3] | None = None
     name: str | None = Field(None, max_length=128, min_length=1)
@@ -237,6 +249,12 @@ class AgentSubscriptions2(BaseModel):
         min_length=1,
     )
     enabled: bool | None = None
+    concurrency: int | None = Field(
+        1,
+        description="The most runs of this subscription working at once. A delivery over the cap is recorded as a skipped run and dropped, not queued. Updates to a subject that already has an open run are not counted against it.",
+        ge=1,
+        le=20,
+    )
     coalesceUpdates: bool | None = Field(
         False,
         description="Opt in to superseding pending opening/update episodes with newer direct updates; retain occurrence history and active work. A source-provided subject.external_id identifies accepted revisions.",
@@ -276,6 +294,12 @@ class AgentSubscriptions3(BaseModel):
         min_length=1,
     )
     enabled: bool | None = None
+    concurrency: int | None = Field(
+        1,
+        description="The most runs of this subscription working at once. A delivery over the cap is recorded as a skipped run and dropped, not queued. Updates to a subject that already has an open run are not counted against it.",
+        ge=1,
+        le=20,
+    )
     coalesceUpdates: bool | None = Field(
         False,
         description="Opt in to superseding pending opening/update episodes with newer direct updates; retain occurrence history and active work. A source-provided subject.external_id identifies accepted revisions.",

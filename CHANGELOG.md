@@ -21,6 +21,8 @@ Agent triggers, event envelopes and agent templates (agent-package INTERFACE 1, 
 
 ### Added
 
+- Agent subscriptions accept an optional `concurrency` on event, schedule and manual entries: the most runs of that subscription working at once, a whole number from 1 to 20 (default 1). A delivery over the cap is recorded as a skipped run and dropped, not queued. Chat entries reject it.
+
 - Conversation message envelopes accept optional harness `outcome` (`success`, `neutral`, `cancelled`, final messages only), `revision` (up to 255 characters), and `author` (`id`, optional `name`) fields. The compiled ABI validates these fields on every conversation operation.
 
 - Task output names permit underscores after their initial lowercase letter, including conversation key fields such as `root_ts`, consistently across declarations, compiled tasks, leases, result envelopes and generated models. Other identifier rules are unchanged.

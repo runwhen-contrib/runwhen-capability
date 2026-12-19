@@ -145,6 +145,13 @@
           "enabled": {
             "type": "boolean"
           },
+          "concurrency": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 20,
+            "default": 1,
+            "description": "The most runs of this subscription working at once. A delivery over the cap is recorded as a skipped run and dropped, not queued. Updates to a subject that already has an open run are not counted against it."
+          },
           "coalesceUpdates": {
             "type": "boolean",
             "default": false,
@@ -372,6 +379,13 @@
           "enabled": {
             "type": "boolean"
           },
+          "concurrency": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 20,
+            "default": 1,
+            "description": "The most runs of this subscription working at once. A delivery over the cap is recorded as a skipped run and dropped, not queued. Updates to a subject that already has an open run are not counted against it."
+          },
           "conversations": {
             "type": "array",
             "items": {
@@ -553,6 +567,13 @@
           },
           "enabled": {
             "type": "boolean"
+          },
+          "concurrency": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 20,
+            "default": 1,
+            "description": "The most runs of this subscription working at once. A delivery over the cap is recorded as a skipped run and dropped, not queued. Updates to a subject that already has an open run are not counted against it."
           },
           "conversations": {
             "type": "array",
