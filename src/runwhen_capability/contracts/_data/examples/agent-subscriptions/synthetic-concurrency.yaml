@@ -1,0 +1,4 @@
+# source: synthetic; up to five new incidents worked at once, the rest skipped
+- event: servicenow-prod/incident.assigned
+  match: { assignment_group: [DB-Ops, CB-L2] }
+  concurrency: 5
