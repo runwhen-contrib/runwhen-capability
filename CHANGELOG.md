@@ -9,6 +9,7 @@ Agent triggers, event envelopes and agent templates (agent-package INTERFACE 1, 
 
 ### Changed
 
+- **Task environment**: a task inherits `RW_SYNC_ALLOW_HTTP` from its host when the host sets it (every other `RW_*` variable is still stripped), so a host whose papi is plain http on loopback (RunWhen Desktop) lets sync clients, including the copies plugins vendor, post to it.
 - **Conversation replies** must work from the subject key and connection with empty state. Replyable conversations require a successful recorded empty-state post scenario for every listed post task; conversation task scenario YAML files are retained in archives so validation repeats the gate.
 
 - **BREAKING: conversation operations** require immutable `operationStartedAt` on open, post and update. The compiled ABI enforces an RFC 3339 UTC timestamp ending in `Z`, shared by every retry and used only as a history search bound.
