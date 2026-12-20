@@ -570,6 +570,16 @@ def test_a_child_does_not_inherit_the_token_path_variables(monkeypatch):
     )
 
 
+def test_a_child_inherits_only_the_opted_in_rw_settings(monkeypatch):
+    # RunWhen Desktop's papi is loopback http: the host opts tasks into RW_SYNC_ALLOW_HTTP,
+    # which vendored sync clients read. Every other RW_* variable is still stripped.
+    monkeypatch.setenv("RW_SYNC_ALLOW_HTTP", "1")
+    monkeypatch.setenv("RW_SOMETHING_ELSE", "x")
+    inherited = bundle._inherited_env()
+    assert inherited.get("RW_SYNC_ALLOW_HTTP") == "1"
+    assert "RW_SOMETHING_ELSE" not in inherited
+
+
 def test_extra_env_may_not_set_rw_executor_token_file():
     with pytest.raises(ValueError, match="extra_env may not set"):
         plugin_run.check_extra_env({"RW_EXECUTOR_TOKEN_FILE": "/x"})

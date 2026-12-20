@@ -245,6 +245,7 @@
         "secret",
         "in-cluster-sa",
         "cloud-identity",
+        "file",
         "none"
       ]
     },
@@ -306,6 +307,20 @@
             "properties": {
               "fieldRefs": false
             }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "file"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "ref"
+            ]
           }
         }
       ]

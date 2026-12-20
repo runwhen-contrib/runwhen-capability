@@ -9,6 +9,7 @@ Agent triggers, event envelopes and agent templates (agent-package INTERFACE 1, 
 
 ### Changed
 
+- **Task environment**: a task inherits `RW_SYNC_ALLOW_HTTP` from its host when the host sets it (every other `RW_*` variable is still stripped), so a host whose papi is plain http on loopback (RunWhen Desktop) lets sync clients, including the copies plugins vendor, post to it.
 - **Conversation replies** must work from the subject key and connection with empty state. Replyable conversations require a successful recorded empty-state post scenario for every listed post task; conversation task scenario YAML files are retained in archives so validation repeats the gate.
 
 - **BREAKING: conversation operations** require immutable `operationStartedAt` on open, post and update. The compiled ABI enforces an RFC 3339 UTC timestamp ending in `Z`, shared by every retry and used only as a history search bound.
@@ -20,6 +21,8 @@ Agent triggers, event envelopes and agent templates (agent-package INTERFACE 1, 
 - **BREAKING: agent model tiers are the platform's** (`models.primary` / `models.helpers`): `chat | reasoning | fast | judge | summarize` replace `fast | standard | deep`. A value that is a single lowercase word (`^[a-z]+$`) must be one of those tiers, else `rwtask validate` reports the new `E_MODEL_TIER` (a model id such as `claude-sonnet-4-5` or `openai/gpt-4.1` still passes). Migrate templates: `standard` -> `chat`, `deep` -> `reasoning`; `fast` is unchanged.
 
 ### Added
+
+- The `file` credential reference kind (RunWhen Desktop host logins, e.g. `host:kube-context/<name>`) is accepted again in connections, auth plans and leases. A `file` reference requires `ref` and rejects `fieldRefs`.
 
 - Agent subscriptions accept an optional `concurrency` on event, schedule and manual entries: the most runs of that subscription working at once, a whole number from 1 to 20 (default 1). A delivery over the cap is recorded as a skipped run and dropped, not queued. Chat entries reject it.
 

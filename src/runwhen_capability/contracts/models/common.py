@@ -238,6 +238,7 @@ class CredentialRefKind(Enum):
     secret = "secret"
     in_cluster_sa = "in-cluster-sa"
     cloud_identity = "cloud-identity"
+    file = "file"
     none = "none"
 
 

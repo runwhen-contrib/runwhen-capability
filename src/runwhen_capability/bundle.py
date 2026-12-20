@@ -1529,15 +1529,22 @@ _HOST_ONLY_ENV = frozenset(
 )
 
 
+# RW_* settings the host opts every task into. RW_SYNC_ALLOW_HTTP: a host whose papi is
+# plain http on loopback (RunWhen Desktop) lets sync clients, the SDK's and the copies
+# plugins vendor, post to it.
+_HOST_OPT_IN_ENV = frozenset({"RW_SYNC_ALLOW_HTTP"})
+
+
 def _inherited_env() -> dict[str, str]:
     """The host's environment, minus what a task must not inherit: the
-    host-only variables above, any RW_* variable (the host sets its own for
-    each child), and XDG_* base directories (so they fall back to the
+    host-only variables above, any RW_* variable but the opt-ins above (the
+    host sets its own for each child), and XDG_* base directories (so they fall back to the
     per-request HOME instead of a directory every run shares)."""
     return {
         key: value
         for key, value in os.environ.items()
-        if key not in _HOST_ONLY_ENV and not key.startswith(("RW_", "XDG_"))
+        if key in _HOST_OPT_IN_ENV
+        or (key not in _HOST_ONLY_ENV and not key.startswith(("RW_", "XDG_")))
     }
 
 
